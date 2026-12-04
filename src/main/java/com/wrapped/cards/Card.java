@@ -80,7 +80,8 @@ public sealed interface Card permits Card.Title, Card.Guess, Card.HoursReveal, C
 
         public static boolean inPeak(long[] secondsByHour, int hour) {
             int n = secondsByHour.length;
-            return n > 0 && Math.floorMod(hour - peakStart(secondsByHour), n) < WINDOW;
+            return n > 0 && Math.floorMod(hour - peakStart(secondsByHour), n) < WINDOW
+                    && !ALL_DAY.equals(label(secondsByHour));
         }
 
         public static String label(long[] secondsByHour) {
@@ -139,10 +140,10 @@ public sealed interface Card permits Card.Title, Card.Guess, Card.HoursReveal, C
             this(totalHours, topServer, longestStreakDays, playerType, Extras.NONE);
         }
 
-        public record Extras(int servers, int messagesSent, Optional<String> topWord, OptionalLong blocksMined,
-                OptionalLong mobKills, long deaths, Optional<Duration> longestSession, long[] secondsByHour) {
-            public static final Extras NONE = new Extras(0, 0, Optional.empty(), OptionalLong.empty(),
-                    OptionalLong.empty(), 0, Optional.empty(), new long[24]);
+        public record Extras(int servers, int messagesSent, Optional<String> topWord, OptionalLong mobKills,
+                long deaths, Optional<Duration> longestSession, long[] secondsByHour) {
+            public static final Extras NONE = new Extras(0, 0, Optional.empty(), OptionalLong.empty(), 0,
+                    Optional.empty(), new long[24]);
 
             public Extras {
                 secondsByHour = secondsByHour.clone();

@@ -30,7 +30,7 @@ class WorldStatsReaderTest {
         assertEquals(100, stats.damageTaken());
         assertEquals(7, stats.mobKills());
         assertEquals(2, stats.deaths());
-        assertEquals(Optional.of("creeper"), stats.topKiller());
+        assertEquals(Optional.of("Creeper"), stats.topKiller());
     }
 
     @Test
@@ -45,5 +45,21 @@ class WorldStatsReaderTest {
     @Test
     void missingFileIsEmpty() {
         assertTrue(WorldStatsReader.read(dir.resolve("none.json"), id -> true).isEmpty());
+    }
+
+    @Test
+    void eatingBlockItemsIsNotPlacing() throws IOException {
+        Path f = dir.resolve("food.json");
+        Files.writeString(f, "{\"stats\":{\"minecraft:used\":{\"minecraft:carrot\":50,\"minecraft:potato\":5,"
+                + "\"minecraft:sweet_berries\":4,\"minecraft:glow_berries\":3,\"minecraft:stone\":7,"
+                + "\"minecraft:wheat_seeds\":2}}}");
+        assertEquals(9, WorldStatsReader.read(f, id -> true).orElseThrow().blocksPlaced());
+    }
+
+    @Test
+    void killerIdsReadAsNames() {
+        assertEquals("Wither Skeleton", WorldStatsReader.displayName("minecraft:wither_skeleton"));
+        assertEquals("Grizzly Bear", WorldStatsReader.displayName("alexsmobs:grizzly_bear"));
+        assertEquals("Zombie", WorldStatsReader.displayName("zombie"));
     }
 }

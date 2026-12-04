@@ -1,10 +1,12 @@
 package com.wrapped.world;
 
+import com.wrapped.store.Nbt;
 import java.io.IOException;
 import java.lang.System.Logger.Level;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -13,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -20,6 +23,11 @@ import java.util.stream.Stream;
 
 public final class WorldYearStats {
     private static final System.Logger LOGGER = System.getLogger("wrapped");
+    private static final Duration PLAY_SLACK = Duration.ofMinutes(10);
+    private static final Set<String> SEED_TAGS = Set.of("seed", "RandomSeed");
+
+    private record End(WorldStatsReader.Detailed stats, LocalDateTime at, WorldSnapshots.Snapshot snapshot) {
+    }
 
     private WorldYearStats() {
     }
@@ -32,8 +40,21 @@ public final class WorldYearStats {
     public static Optional<WorldStats> forYear(int year, Path savesDir, Path snapshotsDir, UUID uuid,
                                                Predicate<String> isBlockItem,
                                                Function<Path, Optional<Instant>> creationTime) {
+        return perWorld(year, savesDir, snapshotsDir, uuid, isBlockItem, creationTime)
+                .filter(m -> !m.isEmpty())
+                .map(m -> WorldTally.sum(m.values()).toStats());
+    }
+
+    public static Optional<Map<String, WorldTally>> perWorld(int year, Path savesDir, Path snapshotsDir, UUID uuid,
+                                                             Predicate<String> isBlockItem) {
+        return perWorld(year, savesDir, snapshotsDir, uuid, isBlockItem, WorldYearStats::creationTime);
+    }
+
+    static Optional<Map<String, WorldTally>> perWorld(int year, Path savesDir, Path snapshotsDir, UUID uuid,
+                                                      Predicate<String> isBlockItem,
+                                                      Function<Path, Optional<Instant>> creationTime) {
         if (!Files.isDirectory(savesDir)) {
-            return Optional.empty();
+            return Optional.of(Map.of());
         }
         List<Path> worlds = new ArrayList<>();
         try (Stream<Path> dirs = Files.list(savesDir)) {
@@ -46,76 +67,134 @@ public final class WorldYearStats {
         LocalDateTime start = LocalDateTime.of(year, 1, 1, 0, 0);
         LocalDateTime end = start.plusYears(1);
         WorldSnapshots snapshots = new WorldSnapshots(snapshotsDir);
-        Totals totals = new Totals();
-        boolean any = false;
+        Map<String, WorldTally> out = new HashMap<>();
         for (Path world : worlds) {
-            Optional<WorldStatsReader.Detailed> detailed =
-                    worldYear(world, snapshots, uuid, isBlockItem, creationTime, zone, start, end);
-            if (detailed.isPresent()) {
-                totals.add(detailed.get());
-                any = true;
-            }
+            worldYear(world, snapshots, uuid, isBlockItem, creationTime, zone, start, end)
+                    .ifPresent(d -> out.merge(identity(world), WorldTally.of(d), WorldTally::plus));
         }
-        return any ? Optional.of(totals.toStats()) : Optional.empty();
+        return Optional.of(out);
     }
 
+    static String identity(Path world) {
+        String name = world.getFileName().toString();
+        Optional<Long> seed = Nbt.findLong(world.resolve("level.dat"), SEED_TAGS)
+                .or(() -> Nbt.findLong(world.resolve("data").resolve("minecraft").resolve("world_gen_settings.dat"),
+                        SEED_TAGS));
+        return seed.map(s -> name + "#" + s).orElse(name);
+    }
+
+    // Year delta = stats at the end of the year minus a baseline: the last snapshot before the year, zero for a world
+    // made this year, or else the first snapshot inside the year. Baselines with more play time than the end belong
+    // to an older world that had the same folder name.
     private static Optional<WorldStatsReader.Detailed> worldYear(Path world, WorldSnapshots snapshots, UUID uuid,
                                                                  Predicate<String> isBlockItem,
                                                                  Function<Path, Optional<Instant>> creationTime,
                                                                  ZoneId zone, LocalDateTime start,
                                                                  LocalDateTime end) {
         List<WorldSnapshots.Snapshot> all = snapshots.list(world.getFileName().toString());
-        WorldSnapshots.Snapshot lastInYear = null;
-        WorldSnapshots.Snapshot lastBefore = null;
-        WorldSnapshots.Snapshot firstOverall = all.isEmpty() ? null : all.get(0);
-        for (WorldSnapshots.Snapshot s : all) {
-            if (s.time().isBefore(start)) {
-                lastBefore = s;
-            } else if (s.time().isBefore(end)) {
-                lastInYear = s;
+        Optional<Path> live = WorldStatsReader.statsFile(world, uuid);
+        Optional<End> last = end(live, all, isBlockItem, zone, start, end);
+        if (last.isEmpty()) {
+            return Optional.empty();
+        }
+        WorldStatsReader.Detailed endStats = last.get().stats();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            WorldSnapshots.Snapshot s = all.get(i);
+            if (!s.time().isBefore(start)) {
+                continue;
+            }
+            Optional<WorldStatsReader.Detailed> before = WorldStatsReader.readDetailed(s.file(), isBlockItem);
+            if (before.isPresent()) {
+                if (before.get().playTicks() <= endStats.playTicks()) {
+                    return Optional.of(subtract(endStats, before.get()));
+                }
+                break;
             }
         }
-        Optional<LocalDateTime> created = creationTime.apply(world).map(i -> LocalDateTime.ofInstant(i, zone));
-        boolean createdInYear = created.isPresent() && inRange(created.get(), start, end);
-        if (lastInYear != null) {
-            Optional<WorldStatsReader.Detailed> later = WorldStatsReader.readDetailed(lastInYear.file(), isBlockItem);
-            if (later.isPresent()) {
-                if (lastBefore != null) {
-                    Optional<WorldStatsReader.Detailed> earlier =
-                            WorldStatsReader.readDetailed(lastBefore.file(), isBlockItem);
-                    if (earlier.isPresent()) {
-                        return Optional.of(subtract(later.get(), earlier.get()));
-                    }
-                } else if (firstOverall != null && inRange(firstOverall.time(), start, end) && createdInYear) {
-                    return later;
+        if (createdInYear(world, live, endStats, last.get().at(), creationTime, zone, start, end)) {
+            return Optional.of(endStats);
+        }
+        for (WorldSnapshots.Snapshot s : all) {
+            if (s.time().isBefore(start) || !s.time().isBefore(end)) {
+                continue;
+            }
+            if (s.equals(last.get().snapshot())) {
+                return Optional.of(subtract(endStats, endStats));
+            }
+            Optional<WorldStatsReader.Detailed> first = WorldStatsReader.readDetailed(s.file(), isBlockItem);
+            if (first.isPresent() && first.get().playTicks() <= endStats.playTicks()) {
+                return Optional.of(subtract(endStats, first.get()));
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<End> end(Optional<Path> live, List<WorldSnapshots.Snapshot> all,
+                                     Predicate<String> isBlockItem, ZoneId zone, LocalDateTime start,
+                                     LocalDateTime end) {
+        if (live.isPresent()) {
+            Optional<LocalDateTime> modified = modified(live.get(), zone);
+            if (modified.isPresent() && inRange(modified.get(), start, end)) {
+                Optional<WorldStatsReader.Detailed> stats = WorldStatsReader.readDetailed(live.get(), isBlockItem);
+                if (stats.isPresent()) {
+                    return Optional.of(new End(stats.get(), modified.get(), null));
                 }
             }
         }
-        Path stats = world.resolve("stats").resolve(uuid + ".json");
-        if (!createdInYear || !Files.isRegularFile(stats)) {
-            return Optional.empty();
-        }
-        try {
-            LocalDateTime modified = LocalDateTime.ofInstant(Files.getLastModifiedTime(stats).toInstant(), zone);
-            if (!inRange(modified, start, end)) {
-                return Optional.empty();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            WorldSnapshots.Snapshot s = all.get(i);
+            if (inRange(s.time(), start, end)) {
+                Optional<WorldStatsReader.Detailed> stats = WorldStatsReader.readDetailed(s.file(), isBlockItem);
+                if (stats.isPresent()) {
+                    return Optional.of(new End(stats.get(), s.time(), s));
+                }
             }
+        }
+        return Optional.empty();
+    }
+
+    // Folder creation times reset when a world is copied or upgraded (26.1 rebuilds the folder), so use the oldest
+    // of several files and reject any date that leaves too little wall time for the recorded play time.
+    private static boolean createdInYear(Path world, Optional<Path> live, WorldStatsReader.Detailed endStats,
+                                         LocalDateTime endAt, Function<Path, Optional<Instant>> creationTime,
+                                         ZoneId zone, LocalDateTime start, LocalDateTime end) {
+        List<Path> evidence = new ArrayList<>(List.of(world, world.resolve("level.dat")));
+        live.ifPresent(evidence::add);
+        LocalDateTime earliest = null;
+        for (Path p : evidence) {
+            if (!Files.exists(p)) {
+                continue;
+            }
+            Optional<LocalDateTime> t = creationTime.apply(p).map(i -> LocalDateTime.ofInstant(i, zone));
+            if (t.isPresent() && (earliest == null || t.get().isBefore(earliest))) {
+                earliest = t.get();
+            }
+        }
+        if (earliest == null || !inRange(earliest, start, end)) {
+            return false;
+        }
+        Duration played = Duration.ofSeconds(endStats.playTicks() / 20);
+        return played.compareTo(Duration.between(earliest, endAt).plus(PLAY_SLACK)) <= 0;
+    }
+
+    private static Optional<LocalDateTime> modified(Path file, ZoneId zone) {
+        try {
+            return Optional.of(LocalDateTime.ofInstant(Files.getLastModifiedTime(file).toInstant(), zone));
         } catch (IOException | RuntimeException e) {
-            LOGGER.log(Level.WARNING, "Could not read modified time of " + stats, e);
+            LOGGER.log(Level.WARNING, "Could not read modified time of " + file, e);
             return Optional.empty();
         }
-        return WorldStatsReader.readDetailed(stats, isBlockItem);
     }
 
     private static boolean inRange(LocalDateTime t, LocalDateTime start, LocalDateTime end) {
         return !t.isBefore(start) && t.isBefore(end);
     }
 
-    private static Optional<Instant> creationTime(Path world) {
+    private static Optional<Instant> creationTime(Path path) {
         try {
-            return Optional.of(Files.readAttributes(world, BasicFileAttributes.class).creationTime().toInstant());
+            return Optional.of(Files.readAttributes(path, BasicFileAttributes.class).creationTime().toInstant());
         } catch (IOException | RuntimeException e) {
-            LOGGER.log(Level.WARNING, "Could not read creation time of " + world, e);
+            LOGGER.log(Level.WARNING, "Could not read creation time of " + path, e);
             return Optional.empty();
         }
     }
@@ -139,35 +218,10 @@ public final class WorldYearStats {
                 clamp(a.mobKills() - b.mobKills()),
                 clamp(a.deaths() - b.deaths()),
                 WorldStatsReader.topKiller(killers));
-        return new WorldStatsReader.Detailed(result, killers);
+        return new WorldStatsReader.Detailed(result, killers, clamp(later.playTicks() - earlier.playTicks()));
     }
 
     private static long clamp(long v) {
         return Math.max(0, v);
-    }
-
-    private static final class Totals {
-        long mined;
-        long placed;
-        long dealt;
-        long taken;
-        long kills;
-        long deaths;
-        final Map<String, Long> killers = new HashMap<>();
-
-        void add(WorldStatsReader.Detailed d) {
-            WorldStats s = d.stats();
-            mined += s.blocksMined();
-            placed += s.blocksPlaced();
-            dealt += s.damageDealt();
-            taken += s.damageTaken();
-            kills += s.mobKills();
-            deaths += s.deaths();
-            d.killedBy().forEach((k, v) -> killers.merge(k, v, Long::sum));
-        }
-
-        WorldStats toStats() {
-            return new WorldStats(mined, placed, dealt, taken, kills, deaths, WorldStatsReader.topKiller(killers));
-        }
     }
 }

@@ -15,6 +15,9 @@ public final class LogParser {
     private static final String SETTING_USER = "Setting user: ";
     private static final String CHAT = "[CHAT] ";
     private static final String LOST = " lost connection:";
+    private static final String DISCONNECTED = "Client disconnected with reason:";
+    // Logged by Wrapped itself on game versions before 1.20.2, which write nothing when leaving a server.
+    public static final String MOD_LEFT = "Wrapped: left the server";
 
     private LogParser() {
     }
@@ -116,11 +119,17 @@ public final class LogParser {
                 return new LogEvent.WorldJoin(time, join.group(1));
             }
         }
-        if (msg.startsWith("Client disconnected with reason:") || msg.startsWith("Stopping singleplayer server")) {
+        if (msg.startsWith(DISCONNECTED)) {
+            return new LogEvent.Leave(time, TransferReasons.ALL.contains(msg.substring(DISCONNECTED.length()).trim()));
+        }
+        if (msg.equals(MOD_LEFT)) {
+            return new LogEvent.Leave(time);
+        }
+        if (msg.startsWith("Stopping singleplayer server")) {
             return new LogEvent.Leave(time);
         }
         if (thread.startsWith("Server thread") && lostConnection(msg)) {
-            return new LogEvent.Leave(time);
+            return new LogEvent.Leave(time, false, msg.substring(0, msg.indexOf(LOST)));
         }
         if (thread.startsWith("Server Connector") && msg.startsWith("Couldn't connect to server")) {
             return new LogEvent.Leave(time);

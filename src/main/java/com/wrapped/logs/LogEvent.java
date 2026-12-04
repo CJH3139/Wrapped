@@ -14,7 +14,18 @@ public sealed interface LogEvent permits LogEvent.UserSet, LogEvent.ServerConnec
     record WorldJoin(LocalTime time, String name) implements LogEvent {
     }
 
-    record Leave(LocalTime time) implements LogEvent {
+    record Leave(LocalTime time, boolean transfer, String player) implements LogEvent {
+        public Leave {
+            player = player == null ? "" : player;
+        }
+
+        public Leave(LocalTime time, boolean transfer) {
+            this(time, transfer, "");
+        }
+
+        public Leave(LocalTime time) {
+            this(time, false, "");
+        }
     }
 
     record Chat(LocalTime time, String text) implements LogEvent {

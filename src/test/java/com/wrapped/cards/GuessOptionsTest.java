@@ -19,10 +19,24 @@ class GuessOptionsTest {
     }
 
     @Test
-    void decoysNearHalfAndDouble() {
-        List<Integer> a = GuessOptions.of(100, 3);
-        assertTrue(a.contains(50));
-        assertTrue(a.contains(200));
+    void answerIsLowestMiddleAndHighestEquallyOften() {
+        int[] at = new int[3];
+        for (long seed = 0; seed < 3000; seed++) {
+            List<Integer> sorted = GuessOptions.of(1346, seed).stream().sorted().toList();
+            at[sorted.indexOf(1346)]++;
+        }
+        for (int count : at) {
+            assertTrue(count > 850 && count < 1150, java.util.Arrays.toString(at));
+        }
+    }
+
+    @Test
+    void decoysAreClearlyDifferentFromTheAnswer() {
+        for (long seed = 0; seed < 500; seed++) {
+            for (int v : GuessOptions.of(1000, seed)) {
+                assertTrue(v == 1000 || Math.abs(v - 1000) >= 200, "seed " + seed + ": " + v);
+            }
+        }
     }
 
     @Test

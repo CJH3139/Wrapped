@@ -111,6 +111,9 @@ public class WrappedScreen extends CompatScreen {
 
     void setTotal(boolean total) {
         this.total = total;
+        if (loaded != null && !loaded.years(total).contains(year)) {
+            year = YearPicker.initial(loaded.years(total), LocalDate.now().getYear());
+        }
         rebuild();
     }
 
@@ -131,11 +134,11 @@ public class WrappedScreen extends CompatScreen {
         boolean noCard = controller.card().isEmpty();
         boolean atStart = noCard || controller.index() == 0;
         loaded = next.get();
-        if (first || noCard) {
-            year = YearPicker.initial(loaded.years(), LocalDate.now().getYear());
-        }
         if (first) {
-            total = false;
+            total = loaded.instanceYears().isEmpty() && !loaded.years().isEmpty();
+        }
+        if (first || noCard || (atStart && !loaded.years(total).contains(year))) {
+            year = YearPicker.initial(loaded.years(total), LocalDate.now().getYear());
         }
         if (atStart) {
             rebuild();
@@ -195,8 +198,8 @@ public class WrappedScreen extends CompatScreen {
     }
 
     private StageFrame frame(Gfx g, int mx, int my, long now, boolean exporting) {
-        boolean hasPrevious = loaded != null && YearPicker.previous(loaded.years(), year).isPresent();
-        boolean hasNext = loaded != null && YearPicker.next(loaded.years(), year).isPresent();
+        boolean hasPrevious = loaded != null && YearPicker.previous(loaded.years(total), year).isPresent();
+        boolean hasNext = loaded != null && YearPicker.next(loaded.years(total), year).isPresent();
         long elapsed = exporting ? AT_REST : controller.elapsed(now);
         long stepElapsed = exporting ? AT_REST : controller.stepElapsed(now);
         StageView view = new StageView(controller.step(), controller.guessPick(), hideTopWord(), total, hasPrevious,
@@ -434,8 +437,8 @@ public class WrappedScreen extends CompatScreen {
         String yearText = Integer.toString(c.year());
         int yearWidth = font.width(yearText);
         int scale = StageLayout.titleYearScale(width, height, yearWidth);
-        boolean hasPrevious = YearPicker.previous(loaded.years(), year).isPresent();
-        boolean hasNext = YearPicker.next(loaded.years(), year).isPresent();
+        boolean hasPrevious = YearPicker.previous(loaded.years(total), year).isPresent();
+        boolean hasNext = YearPicker.next(loaded.years(total), year).isPresent();
         StageLayout.Title layout = StageLayout.title(width, height, yearWidth, scale, hasPrevious, hasNext);
         if (layout.previous().filter(r -> r.contains(mx, my)).isPresent()) {
             return Optional.of(Control.PREVIOUS_YEAR);
@@ -454,8 +457,8 @@ public class WrappedScreen extends CompatScreen {
 
     private void titleControl(Control control) {
         OptionalInt target = switch (control) {
-            case PREVIOUS_YEAR -> YearPicker.previous(loaded.years(), year);
-            case NEXT_YEAR -> YearPicker.next(loaded.years(), year);
+            case PREVIOUS_YEAR -> YearPicker.previous(loaded.years(total), year);
+            case NEXT_YEAR -> YearPicker.next(loaded.years(total), year);
             default -> OptionalInt.empty();
         };
         boolean wantTotal = control == Control.TOTAL;

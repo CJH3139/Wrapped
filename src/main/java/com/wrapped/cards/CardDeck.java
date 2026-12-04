@@ -70,8 +70,7 @@ public final class CardDeck {
         }
         deck.add(new Card.Type(type));
         Card.Summary.Extras extras = new Card.Summary.Extras(stats.uniqueServers(), stats.messagesSent(),
-                stats.topWord(), world.map(w -> OptionalLong.of(w.blocksMined())).orElse(OptionalLong.empty()),
-                world.map(w -> OptionalLong.of(w.mobKills())).orElse(OptionalLong.empty()),
+                stats.topWord(), world.map(w -> OptionalLong.of(w.mobKills())).orElse(OptionalLong.empty()),
                 worldDeaths + stats.serverDeaths(), stats.longestSession().map(Session::duration),
                 stats.secondsByHour());
         deck.add(new Card.Summary(hours, ranked.stream().findFirst().map(ServerStat::host), stats.longestStreakDays(),

@@ -68,4 +68,22 @@ class LogReaderTest {
         Files.write(f, new byte[] {'a', (byte) 0xC2, (byte) 0xFF, '\n', 'b'});
         assertEquals(2, LogReader.readLines(f).orElseThrow().size());
     }
+
+    @Test
+    void truncatedGzipKeepsTheLinesBeforeTheDamage() throws IOException {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 2000; i++) {
+            text.append("[12:00:00] [Render thread/INFO]: line ").append(i).append('\n');
+        }
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (OutputStream out = new GZIPOutputStream(bytes)) {
+            out.write(text.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        byte[] full = bytes.toByteArray();
+        Path f = dir.resolve("cut.log.gz");
+        Files.write(f, java.util.Arrays.copyOf(full, full.length * 2 / 3));
+        List<String> lines = LogReader.readLines(f).orElseThrow();
+        assertTrue(lines.size() > 100);
+        assertEquals("[12:00:00] [Render thread/INFO]: line 0", lines.get(0));
+    }
 }

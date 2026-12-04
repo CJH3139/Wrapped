@@ -47,13 +47,13 @@ class YearPickerTest {
     @Test
     void noYearsMeansNoDeckSoTheScreenSaysNothingToShow() {
         java.util.List<com.wrapped.cards.Card> title = java.util.List.of(new com.wrapped.cards.Card.Title(2026));
-        WrappedData none = new WrappedData(years(), y -> title, y -> title);
+        WrappedData none = new WrappedData(years(), years(), y -> title, y -> title);
         assertEquals(java.util.List.of(), YearPicker.deck(none, 2026, false));
         assertEquals(java.util.List.of(), YearPicker.deck(none, 2026, true));
-        WrappedData some = new WrappedData(years(2026), y -> title, y -> java.util.List.of());
+        WrappedData some = new WrappedData(years(2026), years(2026), y -> title, y -> java.util.List.of());
         assertEquals(title, YearPicker.deck(some, 2026, false));
         assertEquals(java.util.List.of(), YearPicker.deck(some, 2026, true));
-        WrappedData nulls = new WrappedData(years(2026), y -> null, y -> null);
+        WrappedData nulls = new WrappedData(years(2026), years(2026), y -> null, y -> null);
         assertEquals(java.util.List.of(), YearPicker.deck(nulls, 2026, false));
     }
 }

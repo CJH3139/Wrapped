@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 public final class InstanceCache {
-    static final int VERSION = 2;
+    static final int VERSION = 4;
 
     record Entry(long size, long lastModified, FileRecord record) {
     }

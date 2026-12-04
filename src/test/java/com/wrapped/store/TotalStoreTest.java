@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.wrapped.stats.FileRecord;
+import com.wrapped.world.WorldTally;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -100,5 +101,69 @@ class TotalStoreTest {
                 AppDirs.dataDir("Mac OS X", Map.of(), "/Users/u"));
         assertEquals(Path.of("/xdg", "wrapped"), AppDirs.dataDir("Linux", Map.of("XDG_DATA_HOME", "/xdg"), "/home/u"));
         assertEquals(Path.of("/home/u", ".local", "share", "wrapped"), AppDirs.dataDir("Linux", Map.of(), "/home/u"));
+    }
+
+    private static WorldTally t(long mined, long play) {
+        return new WorldTally(mined, 0, 0, 0, 0, 0, Map.of(), play);
+    }
+
+    @Test
+    void worldsFromOtherInstancesSurviveReload() {
+        UUID id = UUID.randomUUID();
+        Path a = dir.resolve("a");
+        Path b = dir.resolve("b");
+        TotalStore s = TotalStore.load(dir, id);
+        assertTrue(s.putWorlds(a, Map.of(2026, Map.of("W#1", t(10, 100)))));
+        assertFalse(s.putWorlds(a, Map.of(2026, Map.of("W#1", t(10, 100)))));
+        assertTrue(s.putWorlds(b, Map.of(2026, Map.of("V#2", t(5, 50)), 2025, Map.of("V#2", t(7, 70)))));
+        assertTrue(s.save());
+        TotalStore back = TotalStore.load(dir, id);
+        assertEquals(List.of(Map.of("V#2", t(5, 50))), back.worldsExcept(a, 2026));
+        assertEquals(2, back.worldsExcept(dir.resolve("c"), 2026).size());
+        assertEquals(List.of(), back.worldsExcept(b, 2025));
+    }
+
+    @Test
+    void unreadableNewerFileIsNeverOverwritten() throws Exception {
+        UUID id = UUID.randomUUID();
+        Path file = Files.createDirectories(dir.resolve("total")).resolve(id + ".json");
+        Files.writeString(file, "{\"version\": 99, \"records\": {}}");
+        TotalStore s = TotalStore.load(dir, id);
+        s.merge(dir.resolve("a"), List.of());
+        assertFalse(s.save());
+        assertEquals("{\"version\": 99, \"records\": {}}", Files.readString(file));
+    }
+
+    @Test
+    void corruptFileIsKeptAsideBeforeStartingOver() throws Exception {
+        UUID id = UUID.randomUUID();
+        Path file = Files.createDirectories(dir.resolve("total")).resolve(id + ".json");
+        Files.writeString(file, "{\"version\": 2, \"records\": [");
+        TotalStore s = TotalStore.load(dir, id);
+        s.merge(dir.resolve("a"), List.of());
+        assertTrue(s.save());
+        try (var files = Files.list(file.getParent())) {
+            assertTrue(files.anyMatch(f -> f.getFileName().toString().startsWith(id + ".json.corrupt-")));
+        }
+    }
+
+    @Test
+    void savingKeepsWhatAnotherInstanceSavedMeanwhile() {
+        UUID id = UUID.randomUUID();
+        Path a = dir.resolve("a");
+        Path b = dir.resolve("b");
+        TotalStore first = TotalStore.load(dir, id);
+        TotalStore second = TotalStore.load(dir, id);
+        second.merge(b, List.of());
+        second.putWorlds(b, Map.of(2026, Map.of("B#1", t(3, 30))));
+        assertTrue(second.save());
+        first.merge(a, List.of());
+        first.putWorlds(a, Map.of(2026, Map.of("A#1", t(4, 40))));
+        assertTrue(first.save());
+        TotalStore back = TotalStore.load(dir, id);
+        assertTrue(back.isMerged(a));
+        assertTrue(back.isMerged(b));
+        assertEquals(List.of(Map.of("B#1", t(3, 30))), back.worldsExcept(a, 2026));
+        assertEquals(List.of(Map.of("A#1", t(4, 40))), back.worldsExcept(b, 2026));
     }
 }

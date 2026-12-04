@@ -18,6 +18,7 @@ final class ActionCards {
     static final String BLOCKS_LABEL = "Blocks";
     static final String MINED = "Mined";
     static final String PLACED = "Placed";
+    static final String SINGLEPLAYER_NOTE = "Singleplayer stats";
     static final String FIGHTS_LABEL = "Fights";
     static final String TYPE_LABEL = "Your player type";
     static final String SAVE = "Save as image";
@@ -59,7 +60,8 @@ final class ActionCards {
             int subScale, List<Stat> stats, List<Rect> boxes, int valueScale, Optional<Rect> chart) {
     }
 
-    private record SummaryKey(Card.Summary card, int w, int h, boolean hideTopWord, String header) {
+    private record SummaryKey(Card.Summary card, int w, int h, boolean hideTopWord, String header, boolean live,
+            int fontProbe) {
     }
 
     private static SummaryKey summaryKey;
@@ -86,6 +88,8 @@ final class ActionCards {
             int cellCx = h.cellX(BIG, k) + h.cellW(BIG) / 2;
             StageKit.centered(f, captions[k], cellCx, h.y()[2], h.cellW(BIG), s, StageKit.WHITE, true);
         }
+        StageKit.heroText(f, h, 3, SINGLEPLAYER_NOTE,
+                StageKit.faded(Ease.fade(t - LAND_MS, StageKit.FADE_MS), StageKit.SLOT_LABEL));
     }
 
     static void fights(StageFrame f, Card.Fights c) {
@@ -197,7 +201,7 @@ final class ActionCards {
         String placed = Numbers.grouped(c.placed());
         String measure = f.font().width(mined) >= f.font().width(placed) ? mined : placed;
         return StageKit.hero(f, true, 0, List.of(Part.text(BLOCKS_LABEL, ls), Part.big(measure, COUNT_MAX_SCALE, 2),
-                Part.text(PLACED + "  " + MINED, 2)));
+                Part.text(PLACED + "  " + MINED, 2), Part.text(SINGLEPLAYER_NOTE, 1)));
     }
 
     private static List<Stat> fightStats(Card.Fights c) {
@@ -311,8 +315,6 @@ final class ActionCards {
             e.topWord().ifPresent(w -> out.add(
                     new Stat("Top word", w, new ItemStack(Items.NAME_TAG))));
         }
-        e.blocksMined().stream().filter(n -> n > 0).forEach(n -> out.add(
-                new Stat("Blocks mined", Numbers.grouped(n), new ItemStack(Items.DIAMOND_PICKAXE))));
         e.mobKills().stream().filter(n -> n > 0).forEach(n -> out.add(
                 new Stat("Mob kills", Numbers.grouped(n), new ItemStack(Items.IRON_SWORD))));
         if (e.deaths() > 0) {
@@ -336,7 +338,8 @@ final class ActionCards {
     }
 
     private static SummaryLayout summaryLayout(StageFrame f, Card.Summary c) {
-        SummaryKey key = new SummaryKey(c, f.w(), f.h(), f.view().hideTopWord(), header(f));
+        SummaryKey key = new SummaryKey(c, f.w(), f.h(), f.view().hideTopWord(), header(f), StageKit.live(f),
+                f.font().width("WRAPPED 0123456789 Server Hopper"));
         if (!key.equals(summaryKey)) {
             summaryCached = computeSummaryLayout(f, c);
             summaryKey = key;
@@ -358,21 +361,17 @@ final class ActionCards {
         int subScale = StageKit.textScale(font, "hours played", iw, card.w() >= 200 ? 2 : 1);
         int subY = heroY + StageKit.LINE * heroScale + 2;
         int top = subY + StageKit.LINE * subScale + gap;
-        int room = StageLayout.shareSave(card).y() - gap - top;
+        int bottom = StageKit.live(f) ? StageLayout.shareSave(card).y() - gap : card.y() + card.h() - pad;
+        int room = bottom - top;
         Optional<Stat> wide = c.topServer().map(s -> new Stat("Top server", s, new ItemStack(Items.GOLD_BLOCK)));
         List<Stat> grid = new ArrayList<>(summaryStats(f, c));
         int half = (iw - gap) / 2;
-        boolean pair = true;
-        for (Stat s : grid) {
-            int inner = StageKit.boxInner(half, true);
-            if (font.width(s.value()) > inner || font.width(s.label()) > inner) {
-                pair = false;
-            }
-        }
+        boolean pair;
         int chartH = hasChart(c) ? Math.max(SUMMARY_CHART_MIN, card.h() / 7) : 0;
         int vs;
         int rows;
         while (true) {
+            pair = fitsHalf(font, grid, half);
             rows = (wide.isPresent() ? 1 : 0) + (pair ? (grid.size() + 1) / 2 : grid.size());
             vs = SUMMARY_VALUE_MAX;
             while (vs > 1 && stackHeight(rows, StageKit.boxHeight(vs), gap, chartH) > room) {
@@ -388,10 +387,10 @@ final class ActionCards {
             }
         }
         if (wide.isPresent()) {
-            vs = Math.min(vs, StageKit.textScale(font, wide.get().value(), StageKit.boxInner(iw, true), vs));
+            vs = Math.min(vs, StageKit.textScale(font, wide.get().value(), StageKit.boxInner(iw, false), vs));
         }
         for (Stat s : grid) {
-            vs = Math.min(vs, StageKit.textScale(font, s.value(), StageKit.boxInner(pair ? half : iw, true), vs));
+            vs = Math.min(vs, StageKit.textScale(font, s.value(), StageKit.boxInner(pair ? half : iw, false), vs));
         }
         vs = Math.max(1, vs);
         int boxH = StageKit.boxHeight(vs);
@@ -424,6 +423,16 @@ final class ActionCards {
         Optional<Rect> chart = chartH > 0 ? Optional.of(new Rect(x, y, iw, chartH)) : Optional.empty();
         return new SummaryLayout(card, headerY, headerScale, heroY, heroScale, subY, subScale, List.copyOf(stats),
                 List.copyOf(boxes), vs, chart);
+    }
+
+    private static boolean fitsHalf(Font font, List<Stat> grid, int half) {
+        int inner = StageKit.boxInner(half, false);
+        for (Stat s : grid) {
+            if (font.width(s.value()) > inner || font.width(s.label()) > inner) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String header(StageFrame f) {

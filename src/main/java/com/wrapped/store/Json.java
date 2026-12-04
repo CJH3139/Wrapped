@@ -13,7 +13,10 @@ import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.google.gson.stream.JsonWriter;
+import java.io.BufferedWriter;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
 import java.lang.reflect.Constructor;
@@ -172,20 +175,36 @@ public final class Json {
     }
 
     public static <T> Optional<T> read(Path file, Class<T> type) {
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            return Optional.ofNullable(GSON.fromJson(reader, type));
+        try {
+            return Optional.ofNullable(readStrict(file, type));
         } catch (IOException | RuntimeException e) {
             return Optional.empty();
         }
     }
 
+    public static <T> T readStrict(Path file, Class<T> type) throws IOException {
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            return GSON.fromJson(reader, type);
+        }
+    }
+
     public static void write(Path file, Object value) throws IOException {
+        write(file, value, false);
+    }
+
+    // durable waits for the bytes to reach the disk before the rename, so a crash cannot leave an empty file.
+    public static void write(Path file, Object value, boolean durable) throws IOException {
         Path parent = file.toAbsolutePath().getParent();
         Files.createDirectories(parent);
         Path temp = Files.createTempFile(parent, file.getFileName().toString(), ".tmp");
         try {
-            try (Writer writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+            try (FileOutputStream stream = new FileOutputStream(temp.toFile());
+                    Writer writer = new BufferedWriter(new OutputStreamWriter(stream, StandardCharsets.UTF_8))) {
                 GSON.toJson(value, writer);
+                writer.flush();
+                if (durable) {
+                    stream.getFD().sync();
+                }
             }
             try {
                 Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE);

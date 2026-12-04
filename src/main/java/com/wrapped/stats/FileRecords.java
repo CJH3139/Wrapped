@@ -72,7 +72,8 @@ public final class FileRecords {
             }
         }
 
-        private void chat(String text) {
+        private void chat(String raw) {
+            String text = OwnMessageMatcher.plain(raw);
             String name = account != null ? account : leadAccount;
             if (name.isEmpty() || !text.contains(name)) {
                 return;
@@ -101,6 +102,7 @@ public final class FileRecords {
 
         public FileRecord finish(String fileName, boolean latest, String fingerprint) {
             Optional<Session.Target> open = sessions.open();
+            int openPort = sessions.openPort();
             List<Session> built = sessions.finish(lines.lastTime());
             boolean unknown = boundarySeen ? leadingUnknown : lines.firstTime().isPresent();
             boolean leadOnly = !boundarySeen && unknown;
@@ -114,7 +116,7 @@ public final class FileRecords {
                 }
             }
             FileRecord.Edges edges = new FileRecord.Edges(unknown, leadStart, end, leadOnly, endAccount,
-                    open.orElse(null), unknown ? leadAccount : FileRecord.UNKNOWN);
+                    open.orElse(null), unknown ? leadAccount : FileRecord.UNKNOWN, openPort);
             return new FileRecord(fileName, latest, fingerprint, date, new ArrayList<>(built), summaries(), edges);
         }
 
@@ -170,7 +172,8 @@ public final class FileRecords {
         List<Session> sessions = new ArrayList<>();
         if (before.openAtEnd() != null && edges.leadStart() != null && edges.leadEnd() != null
                 && edges.leadEnd().isAfter(edges.leadStart())) {
-            sessions.add(new Session(account, before.openAtEnd(), edges.leadStart(), edges.leadEnd(), true));
+            sessions.add(new Session(account, before.openAtEnd(), edges.leadStart(), edges.leadEnd(), true,
+                    before.openPortAtEnd()));
         }
         for (Session s : raw.sessions()) {
             sessions.add(s.account().isEmpty() ? s.withAccount(account) : s);
@@ -188,8 +191,9 @@ public final class FileRecords {
         }
         String endAccount = edges.endAccount().isEmpty() ? account : edges.endAccount();
         Session.Target openAtEnd = edges.leadOnly() ? before.openAtEnd() : edges.openAtEnd();
+        int openPortAtEnd = edges.leadOnly() ? before.openPortAtEnd() : edges.openPortAtEnd();
         FileRecord.Edges stitched = new FileRecord.Edges(true, edges.leadStart(), edges.leadEnd(), edges.leadOnly(),
-                endAccount, openAtEnd, edges.leadAccount());
+                endAccount, openAtEnd, edges.leadAccount(), openPortAtEnd);
         return new FileRecord(raw.fileName(), raw.latest(), raw.fingerprint(), raw.date(), sessions, chat, stitched);
     }
 

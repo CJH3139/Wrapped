@@ -198,6 +198,9 @@ class CardDeckTest {
         assertTrue(Card.PlayTime.inPeak(evening, 0));
         assertTrue(Card.PlayTime.inPeak(evening, 22));
         assertFalse(Card.PlayTime.inPeak(evening, 12));
+        for (int h = 0; h < 24; h++) {
+            assertFalse(Card.PlayTime.inPeak(Fixtures.evenly(), h), "around the clock has no peak");
+        }
         long[] late = evening.clone();
         late[1] = 100;
         late[2] = 100;
@@ -216,7 +219,6 @@ class CardDeckTest {
         assertEquals(full.uniqueServers(), s.extras().servers());
         assertEquals(full.messagesSent(), s.extras().messagesSent());
         assertEquals(full.topWord(), s.extras().topWord());
-        assertEquals(OptionalLong.empty(), s.extras().blocksMined());
         assertEquals(full.longestSession().map(Session::duration),
                 s.extras().longestSession());
         assertArrayEquals(full.secondsByHour(), s.extras().secondsByHour());

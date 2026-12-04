@@ -3,22 +3,31 @@ package com.wrapped;
 import com.wrapped.cards.Card;
 import com.wrapped.cards.CardDeck;
 import com.wrapped.gui.WrappedData;
+import com.wrapped.sessions.HostAliases;
+import com.wrapped.sessions.HostNormalizer;
+import com.wrapped.sessions.ServerList;
+import com.wrapped.sessions.Session;
 import com.wrapped.stats.FileRecord;
 import com.wrapped.stats.YearStatsBuilder;
+import com.wrapped.store.AliasStore;
 import com.wrapped.store.HistoryLoader;
 import com.wrapped.store.InstanceCache;
 import com.wrapped.store.TotalStore;
 import com.wrapped.world.WorldStats;
+import com.wrapped.world.WorldTally;
 import com.wrapped.world.WorldYearStats;
 import java.lang.System.Logger.Level;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -38,14 +47,19 @@ public final class WrappedModel {
     private final Predicate<String> isBlockItem;
     private final InstanceCache cache;
     private final TotalStore total;
+    private final List<ServerList.Entry> serverList;
+    private final AliasStore aliasStore;
+    private volatile HostAliases aliases;
     private volatile List<FileRecord> instanceRecords;
     private volatile LocalDate today;
-    private final Map<Integer, Optional<WorldStats>> worlds = new ConcurrentHashMap<>();
+    private final Map<Integer, Optional<Map<String, WorldTally>>> worlds = new ConcurrentHashMap<>();
     private volatile Map<Key, List<Card>> decks = Map.of();
     private volatile SortedSet<Integer> years;
+    private volatile SortedSet<Integer> instanceYears;
 
     private WrappedModel(Path gameDir, String name, UUID uuid, Predicate<String> isBlockItem, InstanceCache cache,
-            List<FileRecord> instanceRecords, TotalStore total, LocalDate today) {
+            List<FileRecord> instanceRecords, TotalStore total, List<ServerList.Entry> serverList, AliasStore aliasStore,
+            LocalDate today) {
         this.gameDir = gameDir;
         this.name = name;
         this.uuid = uuid;
@@ -53,6 +67,9 @@ public final class WrappedModel {
         this.cache = cache;
         this.instanceRecords = instanceRecords;
         this.total = total;
+        this.serverList = serverList;
+        this.aliasStore = aliasStore;
+        this.aliases = HostAliases.fromSrv(serverList, aliasStore.targets());
         this.today = today;
     }
 
@@ -64,9 +81,11 @@ public final class WrappedModel {
         if (total.isMerged(gameDir) && total.merge(gameDir, records)) {
             total.save();
         }
-        WrappedModel model = new WrappedModel(gameDir, name, uuid, isBlockItem, cache, records, total, today);
+        WrappedModel model = new WrappedModel(gameDir, name, uuid, isBlockItem, cache, records, total,
+                ServerList.read(gameDir), AliasStore.load(gameDir), today);
         Collection<FileRecord> view = model.totalView();
-        model.years = model.computeYears(view);
+        model.computeYears(view);
+        model.syncWorlds(model.years);
         model.decks = Map.copyOf(model.buildAll(model.years, true, view));
         return model;
     }
@@ -75,6 +94,8 @@ public final class WrappedModel {
         List<FileRecord> records = List.copyOf(HistoryLoader.load(gameDir, cache, now, name));
         Collection<FileRecord> view;
         boolean save;
+        int previousYear = today.getYear();
+        boolean othersChanged = total.reloadIfChanged();
         synchronized (this) {
             today = now;
             instanceRecords = records;
@@ -86,18 +107,29 @@ public final class WrappedModel {
         }
         int year = now.getYear();
         worlds.remove(year);
-        SortedSet<Integer> ys = computeYears(view);
-        Map<Key, List<Card>> next = new HashMap<>(decks);
+        worlds.remove(previousYear);
+        computeYears(view);
+        SortedSet<Integer> ys = years;
+        syncWorlds(ys);
+        Map<Key, List<Card>> next = new HashMap<>();
         for (int y : ys) {
-            if (y == year || !next.containsKey(new Key(y, false))) {
-                build(y, records).ifPresent(d -> next.put(new Key(y, false), d));
+            boolean stale = y == year || y == previousYear;
+            Key own = new Key(y, false);
+            if (instanceYears.contains(y)) {
+                if (stale || !decks.containsKey(own)) {
+                    build(y, records, false).ifPresent(d -> next.put(own, d));
+                } else {
+                    next.put(own, decks.get(own));
+                }
             }
-            if (y == year || !next.containsKey(new Key(y, true))) {
-                build(y, view).ifPresent(d -> next.put(new Key(y, true), d));
+            Key all = new Key(y, true);
+            if (stale || othersChanged || !decks.containsKey(all)) {
+                build(y, view, true).ifPresent(d -> next.put(all, d));
+            } else {
+                next.put(all, decks.get(all));
             }
         }
         decks = Map.copyOf(next);
-        years = ys;
     }
 
     public static Optional<WrappedModel> tryLoad(Callable<WrappedModel> loader) {
@@ -110,27 +142,30 @@ public final class WrappedModel {
     }
 
     public static WrappedData empty() {
-        return new WrappedData(Collections.unmodifiableSortedSet(new TreeSet<>()), y -> List.of(), y -> List.of());
+        SortedSet<Integer> none = Collections.unmodifiableSortedSet(new TreeSet<>());
+        return new WrappedData(none, none, y -> List.of(), y -> List.of());
     }
 
     private synchronized Collection<FileRecord> totalView() {
         return total.view(instanceRecords);
     }
 
-    private SortedSet<Integer> computeYears(Collection<FileRecord> view) {
-        SortedSet<Integer> out = new TreeSet<>(YearStatsBuilder.years(name, instanceRecords));
+    private void computeYears(Collection<FileRecord> view) {
+        SortedSet<Integer> own = YearStatsBuilder.years(name, instanceRecords);
+        SortedSet<Integer> out = new TreeSet<>(own);
         out.addAll(YearStatsBuilder.years(name, view));
-        return Collections.unmodifiableSortedSet(out);
+        instanceYears = Collections.unmodifiableSortedSet(own);
+        years = Collections.unmodifiableSortedSet(out);
     }
 
     private Map<Key, List<Card>> buildAll(SortedSet<Integer> ys, boolean withInstance, Collection<FileRecord> view) {
         Map<Key, List<Card>> out = new HashMap<>();
         List<FileRecord> records = instanceRecords;
         for (int year : ys) {
-            if (withInstance) {
-                build(year, records).ifPresent(d -> out.put(new Key(year, false), d));
+            if (withInstance && instanceYears.contains(year)) {
+                build(year, records, false).ifPresent(d -> out.put(new Key(year, false), d));
             }
-            build(year, view).ifPresent(d -> out.put(new Key(year, true), d));
+            build(year, view, true).ifPresent(d -> out.put(new Key(year, true), d));
         }
         return out;
     }
@@ -154,17 +189,61 @@ public final class WrappedModel {
             view = total.view(instanceRecords);
         }
         total.save();
-        SortedSet<Integer> ys = computeYears(view);
+        computeYears(view);
+        SortedSet<Integer> ys = years;
+        syncWorlds(ys);
         Map<Key, List<Card>> rebuilt = buildAll(ys, false, view);
         Map<Key, List<Card>> next = new HashMap<>(decks);
         next.putAll(rebuilt);
-        for (int year : ys) {
+        for (int year : instanceYears) {
             if (!next.containsKey(new Key(year, false))) {
-                build(year, instanceRecords).ifPresent(d -> next.put(new Key(year, false), d));
+                build(year, instanceRecords, false).ifPresent(d -> next.put(new Key(year, false), d));
             }
         }
         decks = Map.copyOf(next);
-        years = ys;
+    }
+
+    public List<String> srvLookupsDue(LocalDate now) {
+        Set<String> listed = new HashSet<>();
+        for (ServerList.Entry e : serverList) {
+            listed.add(e.host());
+        }
+        HostAliases current = aliases;
+        boolean unknown = false;
+        for (FileRecord r : totalView()) {
+            for (Session s : r.sessions()) {
+                if (s.target().kind() == Session.Kind.SERVER && s.port() > 0 && !listed.contains(s.target().id())
+                        && !HostNormalizer.isLocal(s.target().id()) && current.apply(s).target().equals(s.target())) {
+                    unknown = true;
+                    break;
+                }
+            }
+            if (unknown) {
+                break;
+            }
+        }
+        if (!unknown) {
+            return List.of();
+        }
+        List<String> eligible = new ArrayList<>();
+        for (String host : listed) {
+            if (HostAliases.srvEligible(host, serverList)) {
+                eligible.add(host);
+            }
+        }
+        return aliasStore.due(eligible, now);
+    }
+
+    public boolean applySrv(Map<String, Set<HostAliases.Endpoint>> found, LocalDate now) {
+        found.forEach((host, targets) -> aliasStore.record(host, targets, now));
+        aliasStore.save();
+        HostAliases next = HostAliases.fromSrv(serverList, aliasStore.targets());
+        if (next.equals(aliases)) {
+            return false;
+        }
+        aliases = next;
+        decks = Map.copyOf(buildAll(years, true, totalView()));
+        return true;
     }
 
     public Optional<List<Card>> built(int year, boolean useTotal) {
@@ -175,12 +254,50 @@ public final class WrappedModel {
         return built(year, useTotal).orElseGet(() -> List.of(new Card.Title(year)));
     }
 
-    private Optional<List<Card>> build(int year, Collection<FileRecord> source) {
+    private Optional<Map<String, WorldTally>> instanceWorlds(int year) {
+        return worlds.computeIfAbsent(year, y -> WorldYearStats.perWorld(y, gameDir.resolve("saves"),
+                gameDir.resolve("wrapped").resolve("snapshots"), uuid, isBlockItem));
+    }
+
+    private void syncWorlds(Collection<Integer> ys) {
+        if (!total.isMerged(gameDir)) {
+            return;
+        }
+        Map<Integer, Map<String, WorldTally>> byYear = new HashMap<>();
+        for (int y : ys) {
+            Optional<Map<String, WorldTally>> mine;
+            try {
+                mine = instanceWorlds(y);
+            } catch (RuntimeException e) {
+                LOGGER.log(Level.WARNING, "Could not read worlds for " + y, e);
+                return;
+            }
+            if (mine.isEmpty()) {
+                return;
+            }
+            if (!mine.get().isEmpty()) {
+                byYear.put(y, mine.get());
+            }
+        }
+        if (total.putWorlds(gameDir, byYear)) {
+            total.save();
+        }
+    }
+
+    private Optional<List<Card>> build(int year, Collection<FileRecord> source, boolean useTotal) {
         try {
-            Optional<WorldStats> world = worlds.computeIfAbsent(year, y -> WorldYearStats.forYear(y,
-                    gameDir.resolve("saves"), gameDir.resolve("wrapped").resolve("snapshots"), uuid, isBlockItem));
+            Map<String, WorldTally> mine = instanceWorlds(year).orElse(Map.of());
+            Map<String, WorldTally> combined = mine;
+            if (useTotal) {
+                List<Map<String, WorldTally>> sources = new ArrayList<>(total.worldsExcept(gameDir, year));
+                sources.add(mine);
+                combined = WorldTally.keepLargest(sources);
+            }
+            Optional<WorldStats> world = combined.isEmpty() ? Optional.empty()
+                    : Optional.of(WorldTally.sum(combined.values()).toStats());
             long seed = (long) year * 31 + uuid.hashCode();
-            return Optional.of(List.copyOf(CardDeck.build(YearStatsBuilder.build(year, name, source, today), world, seed)));
+            return Optional.of(List.copyOf(CardDeck.build(YearStatsBuilder.build(year, name, source, today, aliases),
+                    world, seed)));
         } catch (RuntimeException e) {
             LOGGER.log(Level.WARNING, "Could not build Wrapped deck for " + year, e);
             return Optional.empty();
@@ -188,6 +305,6 @@ public final class WrappedModel {
     }
 
     public WrappedData data() {
-        return new WrappedData(years(), y -> deck(y, false), y -> deck(y, true));
+        return new WrappedData(years, instanceYears, y -> deck(y, false), y -> deck(y, true));
     }
 }

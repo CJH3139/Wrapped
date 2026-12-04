@@ -1,6 +1,8 @@
 package com.wrapped.cards;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.wrapped.stats.ServerStat;
 import com.wrapped.stats.YearStats;
@@ -28,8 +30,23 @@ class PlayerTypeTest {
 
     @Test
     void chatterbox() {
-        YearStats y = stats(List.of(Fixtures.server("a", 100)), Fixtures.evenly(), 500);
+        YearStats y = stats(List.of(Fixtures.server("a", 100)), Fixtures.evenly(), 600);
         assertEquals(PlayerType.CHATTERBOX, PlayerType.classify(y, Optional.empty()));
+    }
+
+    @Test
+    void manyMessagesOverManyHoursIsNotChatty() {
+        YearStats y = Fixtures.with(Fixtures.base(Duration.ofHours(1175), List.of(Fixtures.server("a", 1175)),
+                Fixtures.evenly()), Duration.ofHours(1175), 1776, 0, 0);
+        assertEquals(PlayerType.LOYAL_REGULAR, PlayerType.classify(y, Optional.empty()));
+    }
+
+    @Test
+    void chatterboxIsARate() {
+        assertTrue(PlayerType.chatty(600, Duration.ofHours(100).toSeconds()));
+        assertFalse(PlayerType.chatty(599, Duration.ofHours(100).toSeconds()));
+        assertFalse(PlayerType.chatty(PlayerType.CHATTERBOX_MIN_MESSAGES - 1, Duration.ofHours(1).toSeconds()));
+        assertFalse(PlayerType.chatty(1000, 0));
     }
 
     @Test

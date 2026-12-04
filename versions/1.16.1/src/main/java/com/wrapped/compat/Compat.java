@@ -1,6 +1,7 @@
 package com.wrapped.compat;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.wrapped.logs.LogParser;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -28,6 +29,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.LevelResource;
+import org.apache.logging.log4j.LogManager;
 import org.lwjgl.glfw.GLFW;
 
 public final class Compat {
@@ -61,6 +63,7 @@ public final class Compat {
                 joined.accept(client);
             } else if (!now && connected) {
                 connected = false;
+                LogManager.getLogger("Wrapped").info(LogParser.MOD_LEFT);
                 left.run();
             }
         });

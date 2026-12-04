@@ -1,0 +1,37 @@
+access: op
+cards:
+  - title
+  - total_hours
+  - crowd
+  - when
+  - podiums
+  - totals
+  - loyal
+  - summary
+podiums:
+  - hours
+  - longest_session
+  - blocks_mined
+  - mob_kills
+  - distance
+  - chat
+  - deaths
+excluded: []
+stat-names:
+  hours: Hours played
+  longest_session: Longest session
+  blocks_mined: Blocks mined
+  mob_kills: Mob kills
+  distance: Distance traveled
+  chat: Chat messages
+  deaths: Most deaths
+server-name: ""
+pack:
+  mode: auto
+  port: 8178
+  url: ""
+cooldown-seconds: 30
+watch-party:
+  enabled: false
+  advance: host
+  card-seconds: 8

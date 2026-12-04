@@ -8,7 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.wrapped.cards.Card;
 import com.wrapped.gui.WrappedData;
+import com.wrapped.sessions.HostAliases;
 import com.wrapped.store.TotalStore;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -55,6 +59,128 @@ class WrappedModelTest {
         return WrappedModel.load(gameDir, data(), NAME, ID, k -> false, TODAY);
     }
 
+    private static void serverList(Path gameDir, String ip) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeByte(10);
+        out.writeUTF("");
+        out.writeByte(9);
+        out.writeUTF("servers");
+        out.writeByte(10);
+        out.writeInt(1);
+        out.writeByte(8);
+        out.writeUTF("ip");
+        out.writeUTF(ip);
+        out.writeByte(0);
+        out.writeByte(0);
+        Files.write(gameDir.resolve("servers.dat"), bytes.toByteArray());
+    }
+
+    private static Optional<String> topServer(List<Card> deck) {
+        return deck.stream().filter(c -> c instanceof Card.TopServer).map(c -> ((Card.TopServer) c).server().host())
+                .findFirst();
+    }
+
+    @Test
+    void srvTargetsFromOldClientsFoldIntoTheListedServer() throws IOException {
+        Path here = instance("here");
+        serverList(here, "semisurvivalcraft.com");
+        log(here, "2026-03-01", "ny-relay.semisurvivalcraft.com");
+        log(here, "2026-03-02", "semisurvivalcraft.com");
+        WrappedModel model = load(here);
+        assertEquals(List.of("semisurvivalcraft.com"), model.srvLookupsDue(TODAY));
+        assertTrue(model.applySrv(Map.of("semisurvivalcraft.com",
+                Set.of(new HostAliases.Endpoint("ny-relay.semisurvivalcraft.com", 25565))), TODAY));
+        assertEquals(Optional.of("semisurvivalcraft.com"), topServer(model.deck(2026, false)));
+        assertFalse(model.deck(2026, false).stream().anyMatch(c -> c instanceof Card.ServerCount));
+        assertEquals(List.of(), model.srvLookupsDue(TODAY));
+        assertFalse(model.applySrv(Map.of(), TODAY));
+        assertEquals(Optional.of("semisurvivalcraft.com"), topServer(load(here).deck(2026, false)));
+    }
+
+    private static void world(Path gameDir, String name, String statsDir, int mined) throws IOException {
+        Path stats = Files.createDirectories(gameDir.resolve("saves").resolve(name).resolve(statsDir))
+                .resolve(ID + ".json");
+        Files.writeString(stats, "{\"stats\":{\"minecraft:mined\":{\"minecraft:stone\":" + mined + "}}}");
+    }
+
+    private static long mined(List<Card> deck) {
+        return deck.stream().filter(c -> c instanceof Card.Blocks).mapToLong(c -> ((Card.Blocks) c).mined())
+                .findFirst().orElse(0);
+    }
+
+    @Test
+    void totalAddsSingleplayerWorldsFromEveryMergedInstance() throws IOException {
+        int year = LocalDate.now().getYear();
+        Path other = instance("other");
+        log(other, year + "-01-02", "minehut.com");
+        world(other, "Survival", "players/stats", 40);
+        load(other).answerMerge(true);
+        Path here = instance("here");
+        log(here, year + "-01-03", "minehut.com");
+        world(here, "Creative", "stats", 5);
+        WrappedModel model = load(here);
+        assertEquals(5, mined(model.deck(year, false)));
+        assertEquals(45, mined(model.deck(year, true)));
+        model.answerMerge(true);
+        assertEquals(45, mined(model.deck(year, true)));
+        assertEquals(45, mined(load(other).deck(year, true)));
+        assertEquals(40, mined(load(other).deck(year, false)));
+    }
+
+    @Test
+    void refreshPicksUpWorldsAnotherInstanceSavedMeanwhile() throws IOException {
+        int year = LocalDate.now().getYear();
+        Path here = instance("here");
+        log(here, year + "-01-03", "minehut.com");
+        WrappedModel model = load(here);
+        model.answerMerge(true);
+        assertEquals(0, mined(model.deck(year, true)));
+        Path other = instance("other");
+        log(other, year + "-01-02", "minehut.com");
+        world(other, "Survival", "players/stats", 40);
+        load(other).answerMerge(true);
+        model.refresh(TODAY);
+        assertEquals(40, mined(model.deck(year, true)));
+    }
+
+    @Test
+    void aWorldCopiedIntoAnotherInstanceCountsOnceInTotal() throws IOException {
+        int year = LocalDate.now().getYear();
+        Path other = instance("other");
+        log(other, year + "-01-02", "minehut.com");
+        world(other, "Survival", "stats", 40);
+        load(other).answerMerge(true);
+        Path copy = instance("copy");
+        log(copy, year + "-01-03", "minehut.com");
+        world(copy, "Survival", "stats", 42);
+        WrappedModel model = load(copy);
+        model.answerMerge(true);
+        assertEquals(42, mined(model.deck(year, true)));
+        assertEquals(42, mined(load(other).deck(year, true)));
+    }
+
+    @Test
+    void instanceViewOnlyOffersYearsThisInstancePlayed() throws IOException {
+        Path other = instance("other");
+        log(other, "2024-05-01", "hypixel.net");
+        load(other).answerMerge(true);
+        Path here = instance("here");
+        log(here, "2026-03-01", "minehut.com");
+        WrappedData data = load(here).data();
+        assertEquals(Set.of(2026), data.instanceYears());
+        assertEquals(Set.of(2024, 2026), data.years());
+        assertEquals(List.of(new Card.Title(2024)), data.instanceDeck().apply(2024));
+    }
+
+    @Test
+    void noLookupsWhenEveryServerIsListed() throws IOException {
+        Path here = instance("here");
+        serverList(here, "minehut.com");
+        log(here, "2026-03-01", "minehut.com");
+        assertEquals(List.of(), load(here).srvLookupsDue(TODAY));
+    }
+
     @Test
     void everyYearAndModeIsBuiltDuringLoad() throws IOException {
         Path other = instance("other");
@@ -66,7 +192,7 @@ class WrappedModelTest {
         WrappedModel model = load(here);
         assertEquals(Set.of(2024, 2025, 2026), model.years());
         for (int year : model.years()) {
-            assertTrue(model.built(year, false).isPresent(), "instance " + year);
+            assertEquals(year != 2024, model.built(year, false).isPresent(), "instance " + year);
             assertTrue(model.built(year, true).isPresent(), "total " + year);
         }
     }

@@ -50,6 +50,30 @@ class WorldYearStatsTest {
     }
 
     @Test
+    void newWorldLayoutStatsAreRead() throws IOException {
+        Path world = dir.resolve("saves").resolve("New");
+        Path stats = Files.createDirectories(world.resolve("players").resolve("stats")).resolve(ID + ".json");
+        Files.writeString(stats, statsWithMined(70));
+        Files.setLastModifiedTime(stats, FileTime.from(at("2026-02-01T12:00:00")));
+        Function<Path, Optional<Instant>> created = p -> Optional.of(at("2026-01-10T12:00:00"));
+        assertEquals(70, WorldYearStats.forYear(2026, dir.resolve("saves"), dir.resolve("snaps"), ID, id -> true,
+                created).orElseThrow().blocksMined());
+        new WorldSnapshots(dir.resolve("snaps")).snapshot(world, ID, LocalDateTime.parse("2026-02-02T10:00:00"));
+        assertEquals(1, new WorldSnapshots(dir.resolve("snaps")).list("New").size());
+    }
+
+    @Test
+    void newestStatsFileWinsWhenBothLayoutsExist() throws IOException {
+        Path world = world("Upgraded", 10, "2026-01-05T12:00:00");
+        Path stats = Files.createDirectories(world.resolve("players").resolve("stats")).resolve(ID + ".json");
+        Files.writeString(stats, statsWithMined(90));
+        Files.setLastModifiedTime(stats, FileTime.from(at("2026-03-01T12:00:00")));
+        assertEquals(Optional.of(stats), WorldStatsReader.statsFile(world, ID));
+        Files.setLastModifiedTime(stats, FileTime.from(at("2026-01-01T12:00:00")));
+        assertEquals(Optional.of(world.resolve("stats").resolve(ID + ".json")), WorldStatsReader.statsFile(world, ID));
+    }
+
+    @Test
     void worldInsideYearIncluded() throws IOException {
         world("Inside", 50, "2026-02-01T12:00:00");
         Function<Path, Optional<Instant>> created = p -> Optional.of(at("2026-01-10T12:00:00"));
@@ -100,5 +124,59 @@ class WorldYearStatsTest {
                     files.map(f -> f.getFileName().toString()).toList());
         }
         assertEquals(statsWithMined(7), Files.readString(snaps.resolve("A").resolve("2026-03-01T10-00-00.json")));
+    }
+
+    private static String stats(int mined, long playTicks) {
+        return "{\"stats\":{\"minecraft:mined\":{\"minecraft:stone\":" + mined
+                + "},\"minecraft:custom\":{\"minecraft:play_time\":" + playTicks + "}}}";
+    }
+
+    private Path world(String name, String content, String modified) throws IOException {
+        Path world = dir.resolve("saves").resolve(name);
+        Path stats = Files.createDirectories(world.resolve("stats")).resolve(ID + ".json");
+        Files.writeString(stats, content);
+        Files.setLastModifiedTime(stats, FileTime.from(at(modified)));
+        return world;
+    }
+
+    @Test
+    void copiedOldWorldIsNotTreatedAsNewThisYear() throws IOException {
+        world("Copied", stats(5000, 20L * 3600 * 1000), "2026-12-01T12:00:00");
+        Function<Path, Optional<Instant>> created = p -> Optional.of(at("2026-11-30T12:00:00"));
+        assertTrue(WorldYearStats.forYear(2026, dir.resolve("saves"), dir.resolve("snaps"), ID, id -> true, created)
+                .isEmpty());
+    }
+
+    @Test
+    void worldOlderThanTheModCountsFromItsFirstSnapshotThisYear() throws IOException {
+        Path world = world("Main", stats(100, 1000), "2026-03-01T12:00:00");
+        WorldSnapshots snapshots = new WorldSnapshots(dir.resolve("snaps"));
+        snapshots.snapshot(world, ID, LocalDateTime.of(2026, 3, 1, 12, 0, 0));
+        world("Main", stats(150, 2000), "2026-06-01T12:00:00");
+        Function<Path, Optional<Instant>> created = p -> Optional.of(at("2024-01-01T12:00:00"));
+        assertEquals(50, WorldYearStats.forYear(2026, dir.resolve("saves"), dir.resolve("snaps"), ID, id -> true,
+                created).orElseThrow().blocksMined());
+    }
+
+    @Test
+    void newWorldReusingAFolderNameIgnoresTheOldWorldsSnapshots() throws IOException {
+        Path world = world("New World", stats(900, 50_000), "2025-12-20T12:00:00");
+        new WorldSnapshots(dir.resolve("snaps")).snapshot(world, ID, LocalDateTime.of(2025, 12, 20, 12, 0, 0));
+        world("New World", stats(20, 100), "2026-03-01T12:00:00");
+        Function<Path, Optional<Instant>> created = p -> Optional.of(at("2026-02-01T12:00:00"));
+        assertEquals(20, WorldYearStats.forYear(2026, dir.resolve("saves"), dir.resolve("snaps"), ID, id -> true,
+                created).orElseThrow().blocksMined());
+    }
+
+    @Test
+    void unchangedStatsAreNotSnapshottedTwice() throws IOException {
+        Path world = world("Same", 3, "2026-03-01T12:00:00");
+        WorldSnapshots snapshots = new WorldSnapshots(dir.resolve("snaps"));
+        snapshots.snapshot(world, ID, LocalDateTime.of(2026, 3, 1, 10, 0, 0));
+        snapshots.snapshot(world, ID, LocalDateTime.of(2026, 3, 1, 11, 0, 0));
+        assertEquals(1, snapshots.list("Same").size());
+        Files.writeString(world.resolve("stats").resolve(ID + ".json"), statsWithMined(4));
+        snapshots.snapshot(world, ID, LocalDateTime.of(2026, 3, 1, 12, 0, 0));
+        assertEquals(2, snapshots.list("Same").size());
     }
 }

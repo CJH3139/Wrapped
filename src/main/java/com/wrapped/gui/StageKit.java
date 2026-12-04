@@ -154,7 +154,9 @@ final class StageKit {
     static void box(StageFrame f, Rect r, String label, String value, int valueScale, ItemStack icon) {
         Font font = f.font();
         StageDraw.slot(f, r);
-        boolean withIcon = !icon.isEmpty();
+        int roomWithIcon = boxInner(r.w(), true);
+        boolean withIcon = !icon.isEmpty() && font.width(label) <= roomWithIcon
+                && font.width(value) * valueScale <= roomWithIcon;
         int inner = boxInner(r.w(), withIcon);
         if (withIcon) {
             f.g().item(icon, r.x() + r.w() - BOX_PAD - ICON, r.y() + (r.h() - ICON) / 2);

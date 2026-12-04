@@ -1,6 +1,7 @@
 package com.wrapped.stats;
 
 import com.wrapped.chat.WordCounter;
+import com.wrapped.sessions.HostAliases;
 import com.wrapped.sessions.HostNormalizer;
 import com.wrapped.sessions.Session;
 import java.time.Duration;
@@ -25,7 +26,12 @@ public final class YearStatsBuilder {
     public static final Duration YEAR_MIN = Duration.ofHours(1);
 
     public static YearStats build(int year, String account, Collection<FileRecord> records, LocalDate today) {
-        List<Session> sessions = sessions(year, account, records);
+        return build(year, account, records, today, HostAliases.NONE);
+    }
+
+    public static YearStats build(int year, String account, Collection<FileRecord> records, LocalDate today,
+            HostAliases aliases) {
+        List<Session> sessions = sessions(year, account, records, aliases);
         sessions.sort(Comparator.comparing(Session::start));
         Duration total = Duration.ZERO;
         long[] hours = new long[24];
@@ -94,7 +100,7 @@ public final class YearStatsBuilder {
             c.killers().forEach((k, v) -> killers.merge(k, v, Integer::sum));
         }
 
-        List<Session> previous = sessions(year - 1, account, records);
+        List<Session> previous = sessions(year - 1, account, records, aliases);
         if (year == today.getYear()) {
             LocalDate cutoff = today.withYear(year - 1);
             previous.removeIf(s -> s.start().toLocalDate().isAfter(cutoff));
@@ -127,12 +133,13 @@ public final class YearStatsBuilder {
         return out;
     }
 
-    private static List<Session> sessions(int year, String account, Collection<FileRecord> records) {
+    private static List<Session> sessions(int year, String account, Collection<FileRecord> records,
+            HostAliases aliases) {
         List<Session> all = new ArrayList<>();
         for (FileRecord r : records) {
             for (Session s : r.sessions()) {
                 if (s.account().equals(account) && s.start().getYear() == year) {
-                    all.add(s);
+                    all.add(aliases.apply(s));
                 }
             }
         }
@@ -144,7 +151,7 @@ public final class YearStatsBuilder {
                 continue;
             }
             if (covered != null && s.start().isBefore(covered)) {
-                s = new Session(s.account(), s.target(), covered, s.end(), s.continued());
+                s = s.withStart(covered);
             }
             out.add(s);
             covered = s.end();

@@ -2,14 +2,20 @@ package com.wrapped;
 
 import com.wrapped.compat.Compat;
 import com.wrapped.gui.WrappedData;
+import com.wrapped.sessions.HostAliases;
+import com.wrapped.sessions.SrvLookup;
 import com.wrapped.store.AppDirs;
 import com.wrapped.world.WorldSnapshots;
 import java.lang.System.Logger.Level;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,6 +29,7 @@ public final class WrappedState {
     private static final long STOP_WAIT_MS = 30_000;
     private static final long STOP_POLL_MS = 100;
     private static final int BOUNDARY_CHECK_TICKS = 20;
+    private static final int DNS_MAX_FAILURES = 3;
 
     private record World(Path dir, BooleanSupplier stopped) {
     }
@@ -70,6 +77,49 @@ public final class WrappedState {
         } finally {
             data = result != null ? result : WrappedModel.empty();
         }
+        if (model != null) {
+            resolveAliases(model);
+        }
+    }
+
+    private static void resolveAliases(WrappedModel m) {
+        List<String> due;
+        try {
+            due = m.srvLookupsDue(LocalDate.now());
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Could not check server aliases", e);
+            return;
+        }
+        if (due.isEmpty()) {
+            return;
+        }
+        Thread t = new Thread(() -> {
+            Map<String, Set<HostAliases.Endpoint>> found = new HashMap<>();
+            int failures = 0;
+            for (String host : due) {
+                Optional<Set<HostAliases.Endpoint>> result = SrvLookup.lookup(host);
+                if (result.isPresent()) {
+                    found.put(host, result.get());
+                } else if (++failures >= DNS_MAX_FAILURES) {
+                    break;
+                }
+            }
+            if (found.isEmpty()) {
+                return;
+            }
+            EXECUTOR.execute(() -> {
+                try {
+                    if (m.applySrv(found, LocalDate.now())) {
+                        data = m.data();
+                    }
+                } catch (RuntimeException e) {
+                    LOGGER.log(Level.WARNING, "Could not apply server aliases", e);
+                }
+            });
+        }, "Wrapped DNS");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
     }
 
     public static void refresh() {

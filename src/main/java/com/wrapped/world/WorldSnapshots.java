@@ -12,6 +12,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -29,12 +30,19 @@ public final class WorldSnapshots {
     }
 
     public void snapshot(Path worldDir, UUID uuid, LocalDateTime now) {
-        Path stats = worldDir.resolve("stats").resolve(uuid + ".json");
-        if (!Files.isRegularFile(stats)) {
+        Optional<Path> found = WorldStatsReader.statsFile(worldDir, uuid);
+        if (found.isEmpty()) {
             return;
         }
+        Path stats = found.get();
         Path folder = worldDir.getFileName();
         if (folder == null) {
+            return;
+        }
+        List<Snapshot> existing = list(folder.toString());
+        if (!existing.isEmpty() && same(existing.get(existing.size() - 1).file(), stats)
+                && !existing.get(existing.size() - 1).time().isAfter(now)
+                && existing.get(existing.size() - 1).time().getYear() == now.getYear()) {
             return;
         }
         Path target = snapshotsDir.resolve(folder.toString()).resolve(FORMAT.format(now) + ".json");
@@ -56,6 +64,14 @@ public final class WorldSnapshots {
                 } catch (IOException ignored) {
                 }
             }
+        }
+    }
+
+    private static boolean same(Path a, Path b) {
+        try {
+            return Files.mismatch(a, b) == -1;
+        } catch (IOException | RuntimeException e) {
+            return false;
         }
     }
 

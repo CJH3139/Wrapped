@@ -57,7 +57,9 @@ class InstanceCacheTest {
         cache.put(r.fileName(), 10, 20, r);
         cache.save();
         Path file = dir.resolve("wrapped").resolve("cache.json");
-        Files.writeString(file, Files.readString(file).replace("\"version\": 2", "\"version\": 3").replace("\"version\":2", "\"version\":3"));
+        int v = InstanceCache.VERSION;
+        Files.writeString(file, Files.readString(file).replace("\"version\": " + v, "\"version\": " + (v + 1))
+                .replace("\"version\":" + v, "\"version\":" + (v + 1)));
         assertTrue(InstanceCache.load(dir).get(r.fileName(), 10, 20).isEmpty());
     }
 

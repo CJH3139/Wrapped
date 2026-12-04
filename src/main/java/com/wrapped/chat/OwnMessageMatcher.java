@@ -19,6 +19,22 @@ public final class OwnMessageMatcher {
     public record Sender(String name, int end) {
     }
 
+    public static String plain(String text) {
+        if (text == null || text.indexOf('§') < 0) {
+            return text;
+        }
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '§' && i + 1 < text.length()) {
+                i++;
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
     public static Optional<Sender> senderMatch(String chatText) {
         if (chatText == null) {
             return Optional.empty();

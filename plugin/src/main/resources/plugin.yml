@@ -1,0 +1,19 @@
+name: Wrapped
+version: '${version}'
+main: com.wrapped.server.WrappedPlugin
+api-version: '1.19'
+description: Minecraft Wrapped for your server
+commands:
+  wrapped:
+    description: Play the server's Wrapped
+    usage: /wrapped [year] | party [year] | reload | exportpack
+permissions:
+  wrapped.view:
+    description: Watch the Wrapped show
+    default: op
+  wrapped.party:
+    description: Start a watch party
+    default: op
+  wrapped.reload:
+    description: Reload the configuration
+    default: op

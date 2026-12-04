@@ -1,6 +1,7 @@
 package com.wrapped.compat;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.wrapped.logs.LogParser;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -28,6 +29,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.LevelResource;
+import org.apache.logging.log4j.LogManager;
 
 public final class Compat {
     public static final int KEY_K = InputConstants.KEY_K;
@@ -52,7 +54,10 @@ public final class Compat {
 
     public static void onConnection(Consumer<Minecraft> joined, Runnable left) {
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> joined.accept(client));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> left.run());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            LogManager.getLogger("Wrapped").info(LogParser.MOD_LEFT);
+            left.run();
+        });
     }
 
     public static Screen screen(Minecraft client) {

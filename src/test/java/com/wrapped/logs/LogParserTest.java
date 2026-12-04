@@ -36,11 +36,24 @@ class LogParserTest {
     }
 
     @Test
+    void transferDisconnectIsFlagged() {
+        LocalTime t = LocalTime.of(22, 33, 26);
+        assertEquals(List.of(new LogEvent.Leave(t, true)),
+                one("[22:33:26] [Render thread/WARN]: Client disconnected with reason: Transferred to another server"));
+        assertEquals(List.of(new LogEvent.Leave(t, true)),
+                one("[22:33:26] [Render thread/WARN]: Client disconnected with reason: An einen anderen Server übertragen"));
+        assertEquals(List.of(new LogEvent.Leave(t, false)),
+                one("[22:33:26] [Render thread/WARN]: Client disconnected with reason: Timed out"));
+        assertEquals(List.of(new LogEvent.Leave(t, false)),
+                one("[22:33:26] [Render thread/WARN]: Client disconnected with reason: Transferred to another server, bye"));
+    }
+
+    @Test
     void leaveVariants() {
         LocalTime t = LocalTime.of(12, 0, 0);
         assertEquals(List.of(new LogEvent.Leave(t)), one("[12:00:00] [Render thread/INFO]: Client disconnected with reason: Disconnected"));
         assertEquals(List.of(new LogEvent.Leave(t)), one("[12:00:00] [Server thread/INFO]: Stopping singleplayer server as player logged out"));
-        assertEquals(List.of(new LogEvent.Leave(t)), one("[12:00:00] [Server thread/INFO]: iCJH lost connection: Disconnected"));
+        assertEquals(List.of(new LogEvent.Leave(t, false, "iCJH")), one("[12:00:00] [Server thread/INFO]: iCJH lost connection: Disconnected"));
         assertTrue(one("[12:00:00] [Netty Epoll Server IO #1/INFO]: iCJH lost connection: Disconnected").isEmpty());
     }
 
@@ -100,5 +113,11 @@ class LogParserTest {
         assertEquals(LocalTime.of(0, 7, 51), LogParser.lastTime(List.of(
                 "[23:27:16] [Render thread/INFO]: x", "[00:07:51] [Server thread/INFO]: y", "tail")).orElseThrow());
         assertTrue(LogParser.lastTime(List.of("nothing")).isEmpty());
+    }
+
+    @Test
+    void wrappedsOwnLeaveLineEndsASessionOnOldVersions() {
+        assertEquals(List.of(new LogEvent.Leave(LocalTime.of(12, 0))),
+                one("[12:00:00] [Render thread/INFO]: " + LogParser.MOD_LEFT));
     }
 }

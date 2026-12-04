@@ -6,7 +6,7 @@ The late nights. The server you kept coming back to. That session that went on a
 
 Press **K** to play through fullscreen cards about your year, then save a summary image to share.
 
-[Download on Modrinth](https://modrinth.com/mod/wrapped) · [Report a bug](https://github.com/CJH3139/Wrapped/issues)
+[Download on Modrinth](https://modrinth.com/mod/wrapped) | [Report a bug](https://github.com/CJH3139/Wrapped/issues)
 
 ## What's in your recap?
 
@@ -25,15 +25,13 @@ Wrapped reads the logs and singleplayer world statistics already on your PC. You
 3. Put the jar in your instance's `mods/` folder.
 4. Launch Minecraft and press **K**.
 
-Wrapped is a **client-side mod**. No server plugin is required.
+Wrapped is a **client-side mod**. No server plugin is required. Running a server? See [Wrapped for servers](#wrapped-for-servers).
 
 ### Supported versions
 
-**26.3, 26.2, 26.1.2, every 1.21.x and 1.20.x release, and 1.16.1.**
+**26.3, 26.2, every 26.1.x, 1.21.x and 1.20.x release, and 1.16.1.**
 
 **Speedrunners: Minecraft 1.16.1 is supported too.** Install Wrapped in your 1.16.1 instances to revisit the play history they contain, and add them to your Total to bring your year together.
-
-Pick the jar whose version range includes your game version. For example, use the `1.21.9-1.21.11` jar for Minecraft 1.21.10.
 
 | Minecraft version | Required Java version |
 | --- | --- |
@@ -78,6 +76,60 @@ Your recap depends on what's available. Missing or deleted logs can leave gaps, 
 
 You can hide your most used chat word on the chat card. It will also stay hidden on the summary card and in exported images.
 
+## Wrapped for servers
+
+Wrapped also comes as a **Paper plugin** that plays your whole server's year as fullscreen cards in game: total hours, the crowd, when people play, and a podium for the top 3 players in each stat. It works with vanilla clients, so players don't need the mod to watch.
+
+Like the mod, it reads the history your server already has (its logs and player stat files), so you can see your year the day you install it.
+
+### Install
+
+1. Run [Paper](https://papermc.io/) (or a fork like Purpur) on Minecraft **1.19.4 or newer**, with Java 17 or newer.
+2. Put the `wrapped-server` jar in your server's `plugins/` folder.
+3. Restart the server and run `/wrapped`.
+
+The plugin and the mod are separate downloads. A player who has both gets their own recap with **K** and the server's with `/wrapped`.
+
+### Commands and permissions
+
+| Command | What it does | Permission (default: op) |
+| --- | --- | --- |
+| `/wrapped` | Play this year's show | `wrapped.view` |
+| `/wrapped <year>` | Play a past year | `wrapped.view` |
+| `/wrapped party [year]` | Play the show for everyone online at once | `wrapped.party` |
+| `/wrapped reload` | Reload `config.yml` | `wrapped.reload` |
+| `/wrapped exportpack` | Save the resource pack to `plugins/Wrapped/wrapped-pack.zip` | `wrapped.reload` |
+
+While the show plays, the viewer is held in place. Click to go to the next card, or sneak to leave.
+
+### Configuration
+
+Everything lives in `plugins/Wrapped/config.yml`:
+
+- `access`: who can watch: `op`, `permission` (needs `wrapped.view`), or `everyone`.
+- `cards` and `podiums`: which cards and stat podiums to show, in order.
+- `excluded`: player names or UUIDs to leave out of every card, such as staff alts or bots.
+- `stat-names`: rename the podium titles.
+- `server-name`: the name on the title card. Left empty, it uses your MOTD.
+- `cooldown-seconds`: time between shows for each player.
+- `watch-party`: `enabled: true` turns on `/wrapped party`. `advance: host` lets the host click through, `timer` moves on every `card-seconds`.
+
+### Resource pack
+
+The cards look best with a small resource pack that uses Minecraft's own block textures for backgrounds. Players are offered it when a show starts, never on join. Without it, the show still plays with plain colored backgrounds.
+
+- `pack.mode: auto` (default): the plugin serves the pack itself on `pack.port` (8178). The port must be reachable from players. Many hosts only open the game port, so if downloads fail, the plugin tells ops how to fix it.
+- `pack.mode: external`: run `/wrapped exportpack`, upload the zip somewhere players can download it, and set `pack.url`. Use this behind Velocity or BungeeCord, or when you can't open a port.
+- `pack.mode: off`: always use plain backgrounds.
+
+On 1.20.3 and newer the pack is added alongside your server's own pack. On older versions it is only sent when the server has no pack of its own.
+
+### Your server's history
+
+Hours, sessions, streaks, chat, and the crowd come from your server logs, so they can be split by year. Blocks mined, kills, deaths, and distance come from player stat files, which only store lifetime totals. Until the plugin has seen a full year, those cards say "all time". After that it saves a snapshot every January 1, so later years are exact.
+
+If old logs were deleted, cards show where the data starts, for example "since Mar 4".
+
 ## Build from source
 
 Run this from the project folder:
@@ -93,3 +145,11 @@ On Windows PowerShell:
 ```
 
 The collected mod jars are written to `build/libs/`.
+
+To build the server plugin:
+
+```sh
+./gradlew :plugin:build
+```
+
+The plugin jar is written to `plugin/build/libs/`.

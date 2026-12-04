@@ -3,7 +3,8 @@ package com.wrapped.sessions;
 import java.time.Duration;
 import java.time.LocalDateTime;
 
-public record Session(String account, Target target, LocalDateTime start, LocalDateTime end, boolean continued) {
+public record Session(String account, Target target, LocalDateTime start, LocalDateTime end, boolean continued,
+        int port) {
     public enum Kind {
         SERVER,
         WORLD
@@ -25,8 +26,20 @@ public record Session(String account, Target target, LocalDateTime start, LocalD
         this(account, target, start, end, false);
     }
 
+    public Session(String account, Target target, LocalDateTime start, LocalDateTime end, boolean continued) {
+        this(account, target, start, end, continued, 0);
+    }
+
     public Session withAccount(String newAccount) {
-        return new Session(newAccount, target, start, end, continued);
+        return new Session(newAccount, target, start, end, continued, port);
+    }
+
+    public Session withTarget(Target newTarget) {
+        return new Session(account, newTarget, start, end, continued, port);
+    }
+
+    public Session withStart(LocalDateTime newStart) {
+        return new Session(account, target, newStart, end, continued, port);
     }
 
     public Duration duration() {

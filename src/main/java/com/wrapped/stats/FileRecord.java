@@ -12,8 +12,8 @@ public record FileRecord(String fileName, boolean latest, String fingerprint, Lo
     public static final String UNKNOWN = "";
 
     public record Edges(boolean leadingUnknown, LocalDateTime leadStart, LocalDateTime leadEnd, boolean leadOnly,
-            String endAccount, Session.Target openAtEnd, String leadAccount) {
-        public static final Edges NONE = new Edges(false, null, null, false, UNKNOWN, null, UNKNOWN);
+            String endAccount, Session.Target openAtEnd, String leadAccount, int openPortAtEnd) {
+        public static final Edges NONE = new Edges(false, null, null, false, UNKNOWN, null, UNKNOWN, 0);
 
         public Edges {
             endAccount = endAccount == null ? UNKNOWN : endAccount;
