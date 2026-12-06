@@ -9,7 +9,9 @@ import java.lang.System.Logger.Level;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -31,46 +33,47 @@ public final class HistoryLoader {
             .thenComparing(LogFileName::latest)
             .thenComparingInt(LogFileName::index);
 
-    private record Candidate(Path path, String name, LogFileName parsed, long size, long modified) {
+    private record Candidate(Path path, String name, String key, LogFileName parsed, long size, long modified) {
     }
 
     private HistoryLoader() {
     }
 
-    public static List<FileRecord> load(Path gameDir, InstanceCache cache, LocalDate today) {
-        return load(gameDir, cache, today, FileRecord.UNKNOWN);
-    }
-
-    public static List<FileRecord> load(Path gameDir, InstanceCache cache, LocalDate today, String account) {
+    public static List<FileRecord> load(LogDirs logs, InstanceCache cache, LocalDate today, String account) {
         String hint = account == null ? FileRecord.UNKNOWN : account;
-        List<Candidate> candidates = candidates(gameDir.resolve("logs"), today);
-        if (candidates == null) {
-            return new ArrayList<>();
+        List<List<Candidate>> perDir = new ArrayList<>();
+        for (Path dir : logs.dirs()) {
+            List<Candidate> found = candidates(logs, dir, today);
+            if (found != null) {
+                perDir.add(found);
+            }
         }
         List<Optional<FileRecord>> slots = new ArrayList<>();
         List<Candidate> pending = new ArrayList<>();
         List<Integer> pendingSlots = new ArrayList<>();
         Set<String> present = new HashSet<>();
-        for (Candidate c : candidates) {
-            if (!c.parsed().latest()) {
-                Optional<FileRecord> cached = cache.get(c.name(), c.size(), c.modified())
-                        .filter(r -> !r.edges().leadingUnknown() || r.edges().leadAccount().equals(hint));
-                if (cached.isPresent()) {
-                    present.add(c.name());
-                    slots.add(cached);
-                    continue;
+        for (List<Candidate> dir : perDir) {
+            for (Candidate c : dir) {
+                if (!c.parsed().latest()) {
+                    Optional<FileRecord> cached = cache.get(c.key(), c.size(), c.modified())
+                            .filter(r -> !r.edges().leadingUnknown() || r.edges().leadAccount().equals(hint));
+                    if (cached.isPresent()) {
+                        present.add(c.key());
+                        slots.add(cached);
+                        continue;
+                    }
                 }
+                pendingSlots.add(slots.size());
+                slots.add(Optional.empty());
+                pending.add(c);
             }
-            pendingSlots.add(slots.size());
-            slots.add(Optional.empty());
-            pending.add(c);
         }
         parseAll(pending, hint, (i, record) -> {
             Candidate c = pending.get(i);
             slots.set(pendingSlots.get(i), record);
             if (record.isPresent() && !c.parsed().latest()) {
-                present.add(c.name());
-                cache.put(c.name(), c.size(), c.modified(), record.get());
+                present.add(c.key());
+                cache.put(c.key(), c.size(), c.modified(), record.get());
                 return true;
             }
             return false;
@@ -79,11 +82,24 @@ public final class HistoryLoader {
         if (cache.isDirty()) {
             cache.save();
         }
-        List<FileRecord> raw = new ArrayList<>();
-        for (Optional<FileRecord> r : slots) {
-            r.ifPresent(raw::add);
+        List<FileRecord> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        int slot = 0;
+        for (List<Candidate> dir : perDir) {
+            List<FileRecord> raw = new ArrayList<>();
+            for (int i = 0; i < dir.size(); i++) {
+                slots.get(slot++).ifPresent(raw::add);
+            }
+            Set<String> here = new HashSet<>();
+            for (FileRecord r : FileRecords.stitchAll(raw)) {
+                if (r.fingerprint() == null || !seen.contains(r.fingerprint())) {
+                    out.add(r);
+                    here.add(r.fingerprint());
+                }
+            }
+            seen.addAll(here);
         }
-        return FileRecords.stitchAll(raw);
+        return out;
     }
 
     private interface Collector {
@@ -155,27 +171,35 @@ public final class HistoryLoader {
         }
     }
 
-    private static List<Candidate> candidates(Path logs, LocalDate today) {
+    private static List<Candidate> candidates(LogDirs logs, Path dir, LocalDate today) {
         List<Path> files;
-        try (Stream<Path> stream = Files.list(logs)) {
+        try (Stream<Path> stream = Files.list(dir)) {
             files = stream.filter(Files::isRegularFile).toList();
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             return null;
         }
+        String prefix = logs.isPrimary(dir) ? "" : TotalStore.key(dir) + "|";
         List<Candidate> out = new ArrayList<>();
         for (Path path : files) {
             String name = path.getFileName().toString();
-            Optional<LogFileName> parsed = LogFileName.parse(name, today);
-            if (parsed.isEmpty()) {
-                continue;
-            }
             BasicFileAttributes attrs;
             try {
                 attrs = Files.readAttributes(path, BasicFileAttributes.class);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 continue;
             }
-            out.add(new Candidate(path, name, parsed.get(), attrs.size(), attrs.lastModifiedTime().toMillis()));
+            long modified = attrs.lastModifiedTime().toMillis();
+            Optional<LogFileName> parsed;
+            if (name.equals(LogDirs.LATEST) && !logs.isActive(dir, path)) {
+                LocalDate date = LocalDate.ofInstant(Instant.ofEpochMilli(modified), ZoneId.systemDefault());
+                parsed = Optional.of(new LogFileName(date, Integer.MAX_VALUE, false));
+            } else {
+                parsed = LogFileName.parse(name, today);
+            }
+            if (parsed.isEmpty()) {
+                continue;
+            }
+            out.add(new Candidate(path, name, prefix + name, parsed.get(), attrs.size(), modified));
         }
         out.sort(Comparator.comparing(Candidate::parsed, ORDER));
         return out;

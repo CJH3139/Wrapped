@@ -46,7 +46,7 @@ class HistoryLoaderTest {
     }
 
     private Map<String, FileRecord> load() {
-        return HistoryLoader.load(dir, InstanceCache.load(dir), TODAY).stream()
+        return HistoryLoader.load(LogDirs.only(dir), InstanceCache.load(dir), TODAY, FileRecord.UNKNOWN).stream()
                 .collect(Collectors.toMap(FileRecord::fileName, Function.identity()));
     }
 
@@ -112,7 +112,7 @@ class HistoryLoaderTest {
     @Test
     void missingLogsDirIsEmpty() throws IOException {
         Path other = Files.createDirectory(dir.resolve("other"));
-        assertTrue(HistoryLoader.load(other, InstanceCache.load(other), TODAY).isEmpty());
+        assertTrue(HistoryLoader.load(LogDirs.only(other), InstanceCache.load(other), TODAY, FileRecord.UNKNOWN).isEmpty());
         assertFalse(Files.exists(other.resolve("wrapped").resolve("cache.json")));
     }
 
@@ -131,7 +131,7 @@ class HistoryLoaderTest {
     }
 
     private List<FileRecord> loadAs(String account) {
-        return HistoryLoader.load(dir, InstanceCache.load(dir), TODAY, account);
+        return HistoryLoader.load(LogDirs.only(dir), InstanceCache.load(dir), TODAY, account);
     }
 
     private void clearLogs() throws IOException {

@@ -103,12 +103,12 @@ class ServerLogParserTest {
 
     @Test
     void otherMessagesReturnsUnparsedMessageBodies() {
-        var others = ServerLogParser.otherMessages(List.of(
+        var others = ServerLogParser.parseAll(LocalDate.MIN, List.of(
                 "[10:00:06 INFO]: <Steve> hi all",
                 "[10:00:07 INFO]: [Member] Alex: hey",
                 "[10:00:08 INFO]: Steve » yo",
                 "[10:00:09 INFO]: Steve joined the game",
-                "java.lang.NullPointerException"));
+                "java.lang.NullPointerException")).others();
         assertEquals(List.of("[Member] Alex: hey", "Steve » yo"), others);
     }
 }

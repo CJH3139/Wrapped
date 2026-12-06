@@ -31,7 +31,13 @@ public final class YearStatsBuilder {
 
     public static YearStats build(int year, String account, Collection<FileRecord> records, LocalDate today,
             HostAliases aliases) {
-        List<Session> sessions = sessions(year, account, records, aliases);
+        return build(year, Account.of(account), records, today, aliases);
+    }
+
+    public static YearStats build(int year, Account account, Collection<FileRecord> records, LocalDate today,
+            HostAliases aliases) {
+        List<Session> all = all(year, account, records, aliases);
+        List<Session> sessions = trim(all);
         sessions.sort(Comparator.comparing(Session::start));
         Duration total = Duration.ZERO;
         long[] hours = new long[24];
@@ -89,15 +95,17 @@ public final class YearStatsBuilder {
         Map<String, Integer> words = new HashMap<>();
         Map<String, Integer> killers = new HashMap<>();
         for (FileRecord r : records) {
-            ChatSummary c = r.chat().getOrDefault(account, Map.of()).get(year);
-            if (c == null) {
-                continue;
+            for (Map.Entry<String, Map<Integer, ChatSummary>> e : r.chat().entrySet()) {
+                ChatSummary c = account.matches(e.getKey()) ? e.getValue().get(year) : null;
+                if (c == null) {
+                    continue;
+                }
+                    messages += c.messagesSent();
+                deaths += c.deaths();
+                kills += c.kills();
+                c.wordCounts().forEach((k, v) -> words.merge(k, v, Integer::sum));
+                c.killers().forEach((k, v) -> killers.merge(k, v, Integer::sum));
             }
-            messages += c.messagesSent();
-            deaths += c.deaths();
-            kills += c.kills();
-            c.wordCounts().forEach((k, v) -> words.merge(k, v, Integer::sum));
-            c.killers().forEach((k, v) -> killers.merge(k, v, Integer::sum));
         }
 
         List<Session> previous = sessions(year - 1, account, records, aliases);
@@ -110,16 +118,26 @@ public final class YearStatsBuilder {
             previousTime = previousTime.plus(s.duration());
         }
 
-        return new YearStats(year, total, servers.size(), List.copyOf(servers), mostActive, Optional.ofNullable(longest), hours,
+        Set<String> visited = new HashSet<>(byServer.keySet());
+        for (Session s : all) {
+            if (s.target().kind() == Session.Kind.SERVER && !HostNormalizer.isLocal(s.target().id())) {
+                visited.add(s.target().id());
+            }
+        }
+        return new YearStats(year, total, visited.size(), List.copyOf(servers), mostActive, Optional.ofNullable(longest), hours,
                 streak(days), days.isEmpty() ? Optional.empty() : Optional.of(days.first()), messages, topWord(words), deaths,
                 kills, top(killers), !previous.isEmpty(), previousTime);
     }
 
     public static SortedSet<Integer> years(String account, Collection<FileRecord> records) {
+        return years(Account.of(account), records);
+    }
+
+    public static SortedSet<Integer> years(Account account, Collection<FileRecord> records) {
         Map<Integer, Duration> time = new HashMap<>();
         for (FileRecord r : records) {
             for (Session s : r.sessions()) {
-                if (s.account().equals(account)) {
+                if (account.matches(s.account())) {
                     time.merge(s.start().getYear(), s.duration(), Duration::plus);
                 }
             }
@@ -133,16 +151,25 @@ public final class YearStatsBuilder {
         return out;
     }
 
-    private static List<Session> sessions(int year, String account, Collection<FileRecord> records,
+    private static List<Session> sessions(int year, Account account, Collection<FileRecord> records,
             HostAliases aliases) {
+        return trim(all(year, account, records, aliases));
+    }
+
+    private static List<Session> all(int year, Account account, Collection<FileRecord> records, HostAliases aliases) {
         List<Session> all = new ArrayList<>();
         for (FileRecord r : records) {
             for (Session s : r.sessions()) {
-                if (s.account().equals(account) && s.start().getYear() == year) {
+                if (account.matches(s.account()) && s.start().getYear() == year) {
                     all.add(aliases.apply(s));
                 }
             }
         }
+        return all;
+    }
+
+    private static List<Session> trim(List<Session> sessions) {
+        List<Session> all = new ArrayList<>(sessions);
         all.sort(Comparator.comparing(Session::start).thenComparing(Session::end, Comparator.reverseOrder()));
         List<Session> out = new ArrayList<>();
         LocalDateTime covered = null;

@@ -37,6 +37,18 @@ class YearStatsBuilderTest {
     }
 
     @Test
+    void serverVisitedOnlyWhileAnotherGameRanStillCounts() {
+        FileRecord a = record("a", List.of(server("iCJH", "a.net", at(2026, 3, 1, 10, 0), at(2026, 3, 1, 14, 0))),
+                Map.of());
+        FileRecord b = record("b", List.of(server("iCJH", "b.net", at(2026, 3, 1, 11, 0), at(2026, 3, 1, 12, 0))),
+                Map.of());
+        YearStats s = YearStatsBuilder.build(2026, "iCJH", List.of(a, b), TODAY);
+        assertEquals(2, s.uniqueServers());
+        assertEquals(Duration.ofHours(4), s.totalTime());
+        assertEquals(1, s.serversByTime().size());
+    }
+
+    @Test
     void onlyCurrentAccount() {
         ChatSummary mine = new ChatSummary(3, Map.of("diamonds", 2), 1, 0, Map.of("Zombie", 1));
         ChatSummary theirs = new ChatSummary(50, Map.of("creeper", 40), 9, 9, Map.of("Skeleton", 9));
@@ -311,7 +323,7 @@ class YearStatsBuilderTest {
         assertEquals(Duration.ofHours(3), s.totalTime());
         assertEquals(Duration.ofHours(2), s.serversByTime().get(0).time());
         assertEquals(Duration.ofHours(1), s.serversByTime().get(1).time());
-        assertEquals(2, s.uniqueServers());
+        assertEquals(3, s.uniqueServers());
     }
 
     @Test

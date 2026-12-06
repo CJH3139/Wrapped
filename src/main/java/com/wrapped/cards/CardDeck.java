@@ -1,6 +1,7 @@
 package com.wrapped.cards;
 
 import com.wrapped.sessions.Session;
+import com.wrapped.stats.Coverage;
 import com.wrapped.stats.ServerStat;
 import com.wrapped.stats.YearStats;
 import com.wrapped.world.WorldStats;
@@ -23,11 +24,15 @@ public final class CardDeck {
     }
 
     public static List<Card> build(YearStats stats, Optional<WorldStats> world, long seed) {
+        return build(stats, world, seed, Optional.empty());
+    }
+
+    public static List<Card> build(YearStats stats, Optional<WorldStats> world, long seed, Optional<Coverage> coverage) {
         List<Card> deck = new ArrayList<>();
         long hours = Math.round(stats.totalTime().toSeconds() / 3600.0);
         PlayerType type = PlayerType.classify(stats, world);
 
-        deck.add(new Card.Title(stats.year()));
+        deck.add(new Card.Title(stats.year(), coverage));
         if (stats.totalTime().compareTo(GUESS_MIN) >= 0) {
             int real = (int) hours;
             deck.add(new Card.Guess(real, GuessOptions.of(real, seed)));

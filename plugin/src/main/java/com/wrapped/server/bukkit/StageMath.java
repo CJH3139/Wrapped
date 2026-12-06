@@ -26,14 +26,6 @@ final class StageMath {
         return y * UNIT;
     }
 
-    static double worldX(double eyeX, float x) {
-        return eyeX - x * UNIT;
-    }
-
-    static double worldY(double eyeY, float y) {
-        return eyeY + y * UNIT;
-    }
-
     static double worldZ(double eyeZ) {
         return eyeZ + DISTANCE;
     }

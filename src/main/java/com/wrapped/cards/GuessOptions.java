@@ -11,7 +11,6 @@ public final class GuessOptions {
     private GuessOptions() {
     }
 
-    // The real answer lands lowest, middle or highest with equal odds, so its position gives nothing away.
     public static List<Integer> of(int realHours, long seed) {
         int real = Math.max(1, realHours);
         Random random = new Random(seed);

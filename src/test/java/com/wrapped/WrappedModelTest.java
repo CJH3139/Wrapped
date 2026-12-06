@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.wrapped.cards.Card;
 import com.wrapped.gui.WrappedData;
 import com.wrapped.sessions.HostAliases;
+import com.wrapped.store.LogDirs;
 import com.wrapped.store.TotalStore;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -56,7 +57,7 @@ class WrappedModelTest {
     }
 
     private WrappedModel load(Path gameDir) {
-        return WrappedModel.load(gameDir, data(), NAME, ID, k -> false, TODAY);
+        return WrappedModel.load(gameDir, data(), NAME, ID, k -> false, TODAY, LogDirs::only);
     }
 
     private static void serverList(Path gameDir, String ip) throws IOException {
@@ -207,7 +208,7 @@ class WrappedModelTest {
         Files.writeString(stats, "{\"stats\":{\"minecraft:used\":{\"minecraft:stone\":5}}}");
         WrappedModel model = WrappedModel.load(here, data(), NAME, ID, k -> {
             throw new IllegalStateException("registry");
-        }, LocalDate.now());
+        }, LocalDate.now(), LogDirs::only);
         assertTrue(model.built(year, false).isEmpty());
         assertEquals(List.of(new Card.Title(year)), model.deck(year, false));
         assertEquals(List.of(new Card.Title(year)), model.data().totalDeck().apply(year));
@@ -283,7 +284,8 @@ class WrappedModelTest {
         List<Card> t = model.deck(2026, true);
         assertSame(t, model.deck(2026, true));
         assertNotSame(a, t);
-        assertEquals(new Card.Title(2026), a.get(0));
+        assertEquals(2026, ((Card.Title) a.get(0)).year());
+        assertTrue(((Card.Title) a.get(0)).coverage().isPresent());
     }
 
     @Test

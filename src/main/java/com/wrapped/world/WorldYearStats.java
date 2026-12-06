@@ -83,9 +83,6 @@ public final class WorldYearStats {
         return seed.map(s -> name + "#" + s).orElse(name);
     }
 
-    // Year delta = stats at the end of the year minus a baseline: the last snapshot before the year, zero for a world
-    // made this year, or else the first snapshot inside the year. Baselines with more play time than the end belong
-    // to an older world that had the same folder name.
     private static Optional<WorldStatsReader.Detailed> worldYear(Path world, WorldSnapshots snapshots, UUID uuid,
                                                                  Predicate<String> isBlockItem,
                                                                  Function<Path, Optional<Instant>> creationTime,
@@ -153,8 +150,6 @@ public final class WorldYearStats {
         return Optional.empty();
     }
 
-    // Folder creation times reset when a world is copied or upgraded (26.1 rebuilds the folder), so use the oldest
-    // of several files and reject any date that leaves too little wall time for the recorded play time.
     private static boolean createdInYear(Path world, Optional<Path> live, WorldStatsReader.Detailed endStats,
                                          LocalDateTime endAt, Function<Path, Optional<Instant>> creationTime,
                                          ZoneId zone, LocalDateTime start, LocalDateTime end) {

@@ -18,14 +18,12 @@ public final class WorldStatsReader {
     record Detailed(WorldStats stats, Map<String, Long> killedBy, long playTicks) {
     }
 
-    // Block items that are also food: eating them counts as "used", which is not placing a block.
     static final Set<String> EDIBLE_BLOCK_ITEMS = Set.of("minecraft:carrot", "minecraft:potato",
             "minecraft:sweet_berries", "minecraft:glow_berries");
 
     private WorldStatsReader() {
     }
 
-    // 26.1 moved per-player stats from <world>/stats to <world>/players/stats; a world can hold either.
     public static Optional<Path> statsFile(Path world, UUID uuid) {
         Path best = null;
         long bestTime = Long.MIN_VALUE;

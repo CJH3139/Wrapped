@@ -5,6 +5,7 @@ import com.wrapped.gui.WrappedData;
 import com.wrapped.sessions.HostAliases;
 import com.wrapped.sessions.SrvLookup;
 import com.wrapped.store.AppDirs;
+import com.wrapped.store.NameLookup;
 import com.wrapped.world.WorldSnapshots;
 import java.lang.System.Logger.Level;
 import java.nio.file.Path;
@@ -30,6 +31,7 @@ public final class WrappedState {
     private static final long STOP_POLL_MS = 100;
     private static final int BOUNDARY_CHECK_TICKS = 20;
     private static final int DNS_MAX_FAILURES = 3;
+    private static final String USER_AGENT = "Wrapped (Minecraft mod; https://modrinth.com/mod/wrapped)";
 
     private record World(Path dir, BooleanSupplier stopped) {
     }
@@ -79,7 +81,37 @@ public final class WrappedState {
         }
         if (model != null) {
             resolveAliases(model);
+            resolveNames(model);
         }
+    }
+
+    private static void resolveNames(WrappedModel m) {
+        try {
+            if (!m.nameLookupDue(LocalDate.now())) {
+                return;
+            }
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Could not check earlier names", e);
+            return;
+        }
+        Thread t = new Thread(() -> {
+            Optional<Set<String>> found = NameLookup.history(m.uuid(), USER_AGENT);
+            if (found.isEmpty()) {
+                return;
+            }
+            EXECUTOR.execute(() -> {
+                try {
+                    if (m.applyNames(found.get(), LocalDate.now())) {
+                        data = m.data();
+                    }
+                } catch (RuntimeException e) {
+                    LOGGER.log(Level.WARNING, "Could not apply earlier names", e);
+                }
+            });
+        }, "Wrapped names");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
     }
 
     private static void resolveAliases(WrappedModel m) {

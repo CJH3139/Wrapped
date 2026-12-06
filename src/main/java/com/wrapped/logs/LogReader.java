@@ -51,7 +51,6 @@ public final class LogReader {
         }
     }
 
-    // A log the game was killed while compressing ends early; keep everything before the damage.
     private static final class CutShort extends FilterInputStream {
         boolean cut;
 

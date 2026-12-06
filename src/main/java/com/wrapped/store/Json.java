@@ -192,7 +192,6 @@ public final class Json {
         write(file, value, false);
     }
 
-    // durable waits for the bytes to reach the disk before the rename, so a crash cannot leave an empty file.
     public static void write(Path file, Object value, boolean durable) throws IOException {
         Path parent = file.toAbsolutePath().getParent();
         Files.createDirectories(parent);

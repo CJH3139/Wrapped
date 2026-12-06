@@ -6,8 +6,6 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-// Before 1.17 the client logged the SRV target it connected to instead of the address the player typed. An SRV target
-// maps back to a server list address only when exactly one address points at that host and port.
 public final class HostAliases {
     public static final HostAliases NONE = new HostAliases(Map.of());
 

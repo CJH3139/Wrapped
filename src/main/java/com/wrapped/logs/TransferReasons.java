@@ -2,7 +2,6 @@ package com.wrapped.logs;
 
 import java.util.Set;
 
-// Vanilla "disconnect.transfer" in every language: the logged reason when a server transfers the client (1.20.5+).
 final class TransferReasons {
     static final Set<String> ALL = Set.of(
             "A en andere Server überträge",

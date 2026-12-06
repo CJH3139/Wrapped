@@ -52,8 +52,6 @@ public final class TotalStore {
         this.readOnly = readOnly;
     }
 
-    // A file that exists but cannot be used is never overwritten: a newer format or a read error (another program
-    // holding it) leaves this run read-only, and a corrupt file is copied aside before starting over.
     public static TotalStore load(Path dataDir, UUID uuid) {
         Path file = dataDir.resolve("total").resolve(uuid + ".json");
         Data data;
@@ -90,7 +88,6 @@ public final class TotalStore {
         }
     }
 
-    // Picks up what other game instances saved while this one was running.
     public synchronized boolean reloadIfChanged() {
         long now = modified(file);
         if (now == seenModified) {
@@ -211,8 +208,6 @@ public final class TotalStore {
         return new ArrayList<>(out.values());
     }
 
-    // Other game instances may have saved since this one loaded, so fold the file's current contents in first. The
-    // lock file keeps two instances from interleaving that read and write.
     public synchronized boolean save() {
         if (readOnly) {
             return false;

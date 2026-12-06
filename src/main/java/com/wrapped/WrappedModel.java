@@ -7,11 +7,15 @@ import com.wrapped.sessions.HostAliases;
 import com.wrapped.sessions.HostNormalizer;
 import com.wrapped.sessions.ServerList;
 import com.wrapped.sessions.Session;
+import com.wrapped.stats.Account;
+import com.wrapped.stats.Coverage;
 import com.wrapped.stats.FileRecord;
 import com.wrapped.stats.YearStatsBuilder;
 import com.wrapped.store.AliasStore;
 import com.wrapped.store.HistoryLoader;
 import com.wrapped.store.InstanceCache;
+import com.wrapped.store.LogDirs;
+import com.wrapped.store.NameStore;
 import com.wrapped.store.TotalStore;
 import com.wrapped.world.WorldStats;
 import com.wrapped.world.WorldTally;
@@ -33,6 +37,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 public final class WrappedModel {
@@ -49,6 +54,9 @@ public final class WrappedModel {
     private final TotalStore total;
     private final List<ServerList.Entry> serverList;
     private final AliasStore aliasStore;
+    private final NameStore names;
+    private final Function<Path, LogDirs> logDirs;
+    private volatile Account account;
     private volatile HostAliases aliases;
     private volatile List<FileRecord> instanceRecords;
     private volatile LocalDate today;
@@ -59,7 +67,7 @@ public final class WrappedModel {
 
     private WrappedModel(Path gameDir, String name, UUID uuid, Predicate<String> isBlockItem, InstanceCache cache,
             List<FileRecord> instanceRecords, TotalStore total, List<ServerList.Entry> serverList, AliasStore aliasStore,
-            LocalDate today) {
+            NameStore names, Function<Path, LogDirs> logDirs, LocalDate today) {
         this.gameDir = gameDir;
         this.name = name;
         this.uuid = uuid;
@@ -69,20 +77,34 @@ public final class WrappedModel {
         this.total = total;
         this.serverList = serverList;
         this.aliasStore = aliasStore;
+        this.names = names;
+        this.logDirs = logDirs;
+        this.account = Account.of(name, names.names());
         this.aliases = HostAliases.fromSrv(serverList, aliasStore.targets());
         this.today = today;
     }
 
     public static WrappedModel load(Path gameDir, Path dataDir, String name, UUID uuid,
             Predicate<String> isBlockItem, LocalDate today) {
+        return load(gameDir, dataDir, name, uuid, isBlockItem, today, LogDirs::find);
+    }
+
+    static WrappedModel load(Path gameDir, Path dataDir, String name, UUID uuid, Predicate<String> isBlockItem,
+            LocalDate today, Function<Path, LogDirs> logDirs) {
         InstanceCache cache = InstanceCache.load(gameDir);
-        List<FileRecord> records = List.copyOf(HistoryLoader.load(gameDir, cache, today, name));
+        List<FileRecord> records = List.copyOf(HistoryLoader.load(logDirs.apply(gameDir), cache, today, name));
+        NameStore names = NameStore.load(dataDir, uuid);
+        List<String> known = new ArrayList<>(NameStore.fromUserCache(gameDir, uuid));
+        known.add(name);
+        if (names.add(known)) {
+            names.save();
+        }
         TotalStore total = TotalStore.load(dataDir, uuid);
         if (total.isMerged(gameDir) && total.merge(gameDir, records)) {
             total.save();
         }
         WrappedModel model = new WrappedModel(gameDir, name, uuid, isBlockItem, cache, records, total,
-                ServerList.read(gameDir), AliasStore.load(gameDir), today);
+                ServerList.read(gameDir), AliasStore.load(gameDir), names, logDirs, today);
         Collection<FileRecord> view = model.totalView();
         model.computeYears(view);
         model.syncWorlds(model.years);
@@ -91,7 +113,7 @@ public final class WrappedModel {
     }
 
     public void refresh(LocalDate now) {
-        List<FileRecord> records = List.copyOf(HistoryLoader.load(gameDir, cache, now, name));
+        List<FileRecord> records = List.copyOf(HistoryLoader.load(logDirs.apply(gameDir), cache, now, name));
         Collection<FileRecord> view;
         boolean save;
         int previousYear = today.getYear();
@@ -151,9 +173,10 @@ public final class WrappedModel {
     }
 
     private void computeYears(Collection<FileRecord> view) {
-        SortedSet<Integer> own = YearStatsBuilder.years(name, instanceRecords);
+        Account a = account;
+        SortedSet<Integer> own = YearStatsBuilder.years(a, instanceRecords);
         SortedSet<Integer> out = new TreeSet<>(own);
-        out.addAll(YearStatsBuilder.years(name, view));
+        out.addAll(YearStatsBuilder.years(a, view));
         instanceYears = Collections.unmodifiableSortedSet(own);
         years = Collections.unmodifiableSortedSet(out);
     }
@@ -234,6 +257,41 @@ public final class WrappedModel {
         return aliasStore.due(eligible, now);
     }
 
+    public boolean nameLookupDue(LocalDate now) {
+        if (uuid.version() != 4 || !names.due(now)) {
+            return false;
+        }
+        Account a = account;
+        for (FileRecord r : totalView()) {
+            for (Session s : r.sessions()) {
+                if (!s.account().isEmpty() && !a.matches(s.account())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public UUID uuid() {
+        return uuid;
+    }
+
+    public boolean applyNames(Set<String> found, LocalDate now) {
+        boolean added = names.add(found);
+        names.checked(now);
+        names.save();
+        if (!added) {
+            return false;
+        }
+        account = Account.of(name, names.names());
+        Collection<FileRecord> view = totalView();
+        computeYears(view);
+        SortedSet<Integer> ys = years;
+        syncWorlds(ys);
+        decks = Map.copyOf(buildAll(ys, true, view));
+        return true;
+    }
+
     public boolean applySrv(Map<String, Set<HostAliases.Endpoint>> found, LocalDate now) {
         found.forEach((host, targets) -> aliasStore.record(host, targets, now));
         aliasStore.save();
@@ -296,8 +354,8 @@ public final class WrappedModel {
             Optional<WorldStats> world = combined.isEmpty() ? Optional.empty()
                     : Optional.of(WorldTally.sum(combined.values()).toStats());
             long seed = (long) year * 31 + uuid.hashCode();
-            return Optional.of(List.copyOf(CardDeck.build(YearStatsBuilder.build(year, name, source, today, aliases),
-                    world, seed)));
+            return Optional.of(List.copyOf(CardDeck.build(YearStatsBuilder.build(year, account, source, today, aliases),
+                    world, seed, Coverage.of(year, source))));
         } catch (RuntimeException e) {
             LOGGER.log(Level.WARNING, "Could not build Wrapped deck for " + year, e);
             return Optional.empty();

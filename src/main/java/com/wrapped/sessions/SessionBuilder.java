@@ -107,7 +107,6 @@ public final class SessionBuilder {
         }
     }
 
-    // log4j starts a new file at midnight, so a small step back is a clock change or two games sharing one log.
     static boolean rollsOver(LocalTime prev, LocalTime t) {
         return Duration.between(t, prev).compareTo(ROLLOVER_MIN) > 0;
     }

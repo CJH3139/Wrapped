@@ -16,7 +16,6 @@ public final class LogParser {
     private static final String CHAT = "[CHAT] ";
     private static final String LOST = " lost connection:";
     private static final String DISCONNECTED = "Client disconnected with reason:";
-    // Logged by Wrapped itself on game versions before 1.20.2, which write nothing when leaving a server.
     public static final String MOD_LEFT = "Wrapped: left the server";
 
     private LogParser() {

@@ -70,9 +70,12 @@ Total is stored outside your game folders, in `%APPDATA%\wrapped` on Windows. If
 
 ## Privacy and available history
 
-**Nothing leaves your PC.** Wrapped builds your recap locally from files Minecraft already wrote. You don't need to have had Wrapped installed throughout the year.
+Wrapped builds your recap locally from files Minecraft already wrote. You don't need to have had Wrapped installed throughout the year. Your stats, chat and logs never leave your PC. Wrapped only goes online for two lookups:
 
-Your recap depends on what's available. Missing or deleted logs can leave gaps, and world statistics come from local singleplayer saves.
+- **Server addresses:** a DNS lookup for servers in your server list, so a server you joined through two addresses counts once.
+- **Earlier names:** if your logs contain other usernames, Wrapped sends your account's UUID to [crafty.gg](https://crafty.gg) to get your name history, so play from before a name change still counts. This happens at most once every 30 days.
+
+Your recap depends on what's available. Missing or deleted logs can leave gaps, and world statistics come from local singleplayer saves. The first card shows how many log files your year is built from and the dates they cover.
 
 You can hide your most used chat word on the chat card. It will also stay hidden on the summary card and in exported images.
 

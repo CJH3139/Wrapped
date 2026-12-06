@@ -9,26 +9,8 @@ class StageMathTest {
     private static final double EPS = 1e-5;
 
     @Test
-    void cardRightMapsToWorldMinusX() {
-        assertEquals(100.0 - 0.45 * 2, StageMath.worldX(100.0, 2f), EPS);
-        assertEquals(100.0 + 0.45 * 3, StageMath.worldX(100.0, -3f), EPS);
-    }
-
-    @Test
-    void cardUpMapsToWorldPlusY() {
-        assertEquals(64.0 + 0.45 * 4, StageMath.worldY(64.0, 4f), EPS);
-    }
-
-    @Test
     void cardPlaneIsThreeBlocksSouthOfEye() {
         assertEquals(13.0, StageMath.worldZ(10.0), EPS);
-    }
-
-    @Test
-    void localTranslationMatchesWorldMappingAfterYaw180() {
-        float x = 2.5f;
-        double eyeX = 7.0;
-        assertEquals(StageMath.worldX(eyeX, x), eyeX - StageMath.localX(x), EPS);
     }
 
     @Test

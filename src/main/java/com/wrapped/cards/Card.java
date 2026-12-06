@@ -1,5 +1,6 @@
 package com.wrapped.cards;
 
+import com.wrapped.stats.Coverage;
 import com.wrapped.stats.ServerStat;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -11,7 +12,10 @@ public sealed interface Card permits Card.Title, Card.Guess, Card.HoursReveal, C
         Card.TopServer, Card.LongestSession, Card.PlayTime, Card.Streak, Card.ChatCard, Card.Blocks, Card.Fights,
         Card.Type, Card.Summary {
 
-    record Title(int year) implements Card {
+    record Title(int year, Optional<Coverage> coverage) implements Card {
+        public Title(int year) {
+            this(year, Optional.empty());
+        }
     }
 
     record Guess(int realHours, List<Integer> options) implements Card {

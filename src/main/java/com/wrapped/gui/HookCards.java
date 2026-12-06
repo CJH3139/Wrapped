@@ -4,8 +4,11 @@ import com.wrapped.cards.Card;
 import com.wrapped.compat.Gfx;
 import com.wrapped.gui.StageKit.Hero;
 import com.wrapped.gui.StageKit.Part;
+import com.wrapped.stats.Coverage;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import net.minecraft.client.gui.Font;
 import net.minecraft.world.item.ItemStack;
@@ -28,6 +31,8 @@ final class HookCards {
     private static final int PICK_OUTLINE = 0xFFFFFFFF;
     private static final int GUESS_UNIT = 0xFFE0E0E0;
     private static final int BIG = 1;
+    private static final int COVERAGE_GAP = 6;
+    private static final DateTimeFormatter COVERAGE_DATE = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH);
 
     private HookCards() {
     }
@@ -64,6 +69,23 @@ final class HookCards {
         layout.next().ifPresent(r -> CardDraw.button(f.g(), font, ">", r, f.mx(), f.my()));
         tab(f, "Instance", layout.instance(), !f.view().total());
         tab(f, "Total", layout.total(), f.view().total());
+        c.coverage().ifPresent(cov -> coverage(f, cov, layout.instance().y() + layout.instance().h()));
+    }
+
+    static String coverageText(Coverage c) {
+        String files = Numbers.grouped(c.files()) + (c.files() == 1 ? " log" : " logs");
+        String first = COVERAGE_DATE.format(c.first());
+        return "From " + files + ", " + (c.first().equals(c.last()) ? first : first + " to " + COVERAGE_DATE.format(c.last()));
+    }
+
+    private static void coverage(StageFrame f, Coverage c, int below) {
+        Font font = f.font();
+        int y = below + COVERAGE_GAP;
+        if (y + StageKit.LINE > StageLayout.hintY(f.h()) - COVERAGE_GAP) {
+            return;
+        }
+        String text = StageLayout.fitText(coverageText(c), Math.max(1, f.w() - 2 * Panels.MARGIN), font::width);
+        f.g().text(font, text, (f.w() - font.width(text)) / 2, y, TAB_IDLE_TEXT, true);
     }
 
     static void guess(StageFrame f, Card.Guess c) {

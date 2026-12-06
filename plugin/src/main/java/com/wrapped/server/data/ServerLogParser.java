@@ -35,10 +35,6 @@ public final class ServerLogParser {
         return parseAll(fileDate, lines).lines();
     }
 
-    public static List<String> otherMessages(List<String> lines) {
-        return parseAll(LocalDate.MIN, lines).others();
-    }
-
     public static Parsed parseAll(LocalDate fileDate, List<String> lines) {
         List<LogLine> out = new ArrayList<>();
         List<String> others = new ArrayList<>();
