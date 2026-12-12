@@ -48,6 +48,27 @@ class OwnMessageMatcherTest {
     }
 
     @Test
+    void spritesAndHeadsAreNotWords() {
+        assertEquals(Optional.of("rip"), OwnMessageMatcher.ownMessage(
+                OwnMessageMatcher.plain("PLAYER [[spark_6@particles]1] MCPlayGuy: rip"), "MCPlayGuy"));
+        assertEquals(Optional.of("[Emerald Tool (#2) ]"), OwnMessageMatcher.ownMessage(
+                OwnMessageMatcher.plain("[4⁎] DEVELOPER iCJH: [Emerald Tool (#2) [item/diamond_pickaxe@items]]"), "iCJH"));
+        assertEquals(Optional.of("hi"), OwnMessageMatcher.ownMessage(
+                OwnMessageMatcher.plain("[iCJH head] MEMBER iCJH • hi"), "iCJH"));
+        assertEquals("iCJH was pummelled by Fantasm__",
+                OwnMessageMatcher.plain("iCJH [iCJH head] was pummelled by Fantasm__ [Fantasm__ head]"));
+        assertEquals("a [b] c@d", OwnMessageMatcher.plain("a [b] c@d"));
+    }
+
+    @Test
+    void tagAfterNameIsNotPartOfMessage() {
+        assertEquals(Optional.of("hi"), OwnMessageMatcher.ownMessage("[18⁑] DEVELOPER iCJH [I ❦ iCJH] » hi", "iCJH"));
+        assertEquals(Optional.of("gg"), OwnMessageMatcher.ownMessage("Guild > [MVP+] Bob [STAFF] [VIP]: gg", "Bob"));
+        assertEquals(Optional.empty(), OwnMessageMatcher.ownMessage("[39⭒] MOD Cqttxrs [I ❦ iCJH] » el tator", "iCJH"));
+        assertEquals(Optional.of("Cqttxrs"), OwnMessageMatcher.sender("[39⭒] MOD Cqttxrs [I ❦ iCJH] » el tator"));
+    }
+
+    @Test
     void commandEchoIsNotAMessage() {
         assertEquals(Optional.empty(), OwnMessageMatcher.ownMessage("COMMAND SPY » Clatato: /tp @s icjh", "Clatato"));
     }
