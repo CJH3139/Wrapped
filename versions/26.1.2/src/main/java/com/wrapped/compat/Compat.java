@@ -2,6 +2,8 @@ package com.wrapped.compat;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -9,6 +11,9 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
@@ -48,6 +53,16 @@ public final class Compat {
 
     public static void registerKey(KeyMapping key) {
         KeyMappingHelper.registerKeyMapping(key);
+    }
+
+    public static void registerCommand(String name, Runnable action) {
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(LiteralArgumentBuilder.<FabricClientCommandSource>literal(name)
+                .executes(context -> {
+                    action.run();
+                    return 1;
+                }));
+        });
     }
 
     public static void onConnection(Consumer<Minecraft> joined, Runnable left) {
