@@ -53,6 +53,10 @@ public final class Compat {
         KeyBindingHelper.registerKeyBinding(key);
     }
 
+    public static void registerCommand(String name, Runnable action) {
+        // no command api
+    }
+
     private static boolean connected;
 
     public static void onConnection(Consumer<Minecraft> joined, Runnable left) {
