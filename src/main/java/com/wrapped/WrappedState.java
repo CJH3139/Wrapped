@@ -1,11 +1,19 @@
 package com.wrapped;
 
 import com.wrapped.compat.Compat;
+import com.wrapped.gui.ScanUi;
 import com.wrapped.gui.WrappedData;
+import com.wrapped.scan.Env;
+import com.wrapped.scan.Locators;
+import com.wrapped.scan.ScanFiles;
+import com.wrapped.scan.ScanService;
+import com.wrapped.scan.ScanView;
 import com.wrapped.sessions.HostAliases;
 import com.wrapped.sessions.SrvLookup;
 import com.wrapped.store.AppDirs;
+import com.wrapped.store.LogDirs;
 import com.wrapped.store.NameLookup;
+import com.wrapped.store.ScanStore;
 import com.wrapped.world.WorldSnapshots;
 import java.lang.System.Logger.Level;
 import java.nio.file.Path;
@@ -22,7 +30,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 
 public final class WrappedState {
@@ -51,6 +61,12 @@ public final class WrappedState {
     private static volatile UUID uuid;
     private static volatile World world;
     private static YearBoundary boundary;
+    private static volatile String accountName;
+    private static volatile ScanFlow scan;
+    private static volatile boolean scanPending = true;
+    private static volatile boolean firstScanDone;
+    private static final AtomicBoolean NAMES_ASKED = new AtomicBoolean();
+    private static final AtomicReference<ScanService.Progress> SCAN_PROGRESS = new AtomicReference<>();
 
     private WrappedState() {
     }
@@ -72,6 +88,7 @@ public final class WrappedState {
                 UUID id = Compat.accountId(client);
                 gameDir = dir;
                 uuid = id;
+                accountName = name;
                 return WrappedModel.load(dir, AppDirs.dataDir(), name, id, Compat::isBlockItem, LocalDate.now());
             });
             model = loaded.orElse(null);
@@ -79,10 +96,166 @@ public final class WrappedState {
         } finally {
             data = result != null ? result : WrappedModel.empty();
         }
-        if (model != null) {
-            resolveAliases(model);
-            resolveNames(model);
+        WrappedModel m = model;
+        try {
+            if (m != null) {
+                setUpScan(m);
+            }
+        } finally {
+            scanPending = false;
         }
+        if (m != null) {
+            resolveAliases(m);
+            resolveNames(m);
+            startScan(false);
+        }
+    }
+
+    private static void setUpScan(WrappedModel m) {
+        try {
+            ScanStore store = ScanStore.load(AppDirs.dataDir(), m.uuid());
+            Env env = Env.current(m.gameDir(), LogDirs.activeLog());
+            ScanService service = new ScanService(env, new ScanFiles(env), store, Locators.all(), m, accountName,
+                    m.uuid(), Compat::isBlockItem);
+            ScanFlow flow = new ScanFlow(m, service, env, EXECUTOR, WrappedState::startScan, next -> data = next,
+                    () -> resolveNames(m), () -> mergeAnswered = true);
+            scan = flow.setUp() ? flow : null;
+        } catch (Exception | LinkageError e) {
+            scan = null;
+            LOGGER.log(Level.WARNING, "Could not set up the instance scan", e);
+        }
+    }
+
+    private static void startScan(boolean force) {
+        ScanFlow flow = scan;
+        if (flow == null) {
+            return;
+        }
+        try {
+            Thread t = new Thread(() -> scanNow(flow, force), "Wrapped scan");
+            t.setDaemon(true);
+            t.setPriority(Thread.MIN_PRIORITY);
+            t.start();
+        } catch (RuntimeException | LinkageError e) {
+            flow.failed();
+            LOGGER.log(Level.WARNING, "Could not start the instance scan", e);
+        }
+    }
+
+    private static void scanNow(ScanFlow flow, boolean force) {
+        AtomicReference<ScanService.Progress> mine = new AtomicReference<>();
+        try {
+            flow.scan(force, p -> {
+                mine.set(p);
+                SCAN_PROGRESS.set(p);
+            });
+        } finally {
+            ScanService.Progress p = mine.get();
+            if (p != null) {
+                firstScanDone = true;
+                SCAN_PROGRESS.compareAndSet(p, null);
+            }
+        }
+    }
+
+    public static Optional<String> scanStatus() {
+        ScanService.Progress p = SCAN_PROGRESS.get();
+        if (firstScanDone || p == null || p.total() <= 0) {
+            return Optional.empty();
+        }
+        return Optional.of("Reading other instances... " + p.done() + " of " + p.total());
+    }
+
+    private static Optional<ScanFlow> flow() {
+        ScanFlow flow = scan;
+        return flow != null && flow.available() ? Optional.of(flow) : Optional.empty();
+    }
+
+    public static Optional<ScanUi.Prompt> scanPrompt() {
+        if (scanPending) {
+            return Optional.empty();
+        }
+        return flow().flatMap(ScanFlow::prompt);
+    }
+
+    public static ScanUi scanUi() {
+        return new ScanUi() {
+            @Override
+            public Optional<Prompt> prompt() {
+                return scanPrompt();
+            }
+
+            @Override
+            public void answer(Answer answer) {
+                flow().ifPresent(flow -> flow.answer(answer));
+            }
+
+            @Override
+            public void dismiss() {
+                flow().ifPresent(ScanFlow::dismiss);
+            }
+
+            @Override
+            public Optional<String> status() {
+                return scanStatus();
+            }
+
+            @Override
+            public boolean pending() {
+                return scanPending;
+            }
+
+            @Override
+            public boolean available() {
+                return flow().isPresent();
+            }
+
+            @Override
+            public boolean sandboxed() {
+                return flow().map(ScanFlow::sandboxed).orElse(false);
+            }
+
+            @Override
+            public boolean on() {
+                return flow().map(ScanFlow::on).orElse(false);
+            }
+
+            @Override
+            public void setOn(boolean on) {
+                flow().ifPresent(flow -> flow.setOn(on));
+            }
+
+            @Override
+            public List<ScanView.Row> rows() {
+                return flow().map(ScanFlow::rows).orElse(List.of());
+            }
+
+            @Override
+            public void setSource(String key, boolean on) {
+                flow().ifPresent(flow -> flow.setSource(key, on));
+            }
+
+            @Override
+            public void addFolder(Path folder, Consumer<Added> result) {
+                flow().ifPresent(flow -> flow.addFolder(folder, result));
+            }
+
+            @Override
+            public void scanAgain() {
+                startScan(true);
+            }
+
+            @Override
+            public void forget() {
+                flow().ifPresent(ScanFlow::forget);
+            }
+
+            @Override
+            public int failures() {
+                ScanFlow flow = scan;
+                return flow == null ? 0 : flow.failures();
+            }
+        };
     }
 
     private static void resolveNames(WrappedModel m) {
@@ -92,6 +265,9 @@ public final class WrappedState {
             }
         } catch (RuntimeException e) {
             LOGGER.log(Level.WARNING, "Could not check earlier names", e);
+            return;
+        }
+        if (!NAMES_ASKED.compareAndSet(false, true)) {
             return;
         }
         Thread t = new Thread(() -> {
@@ -169,6 +345,7 @@ public final class WrappedState {
                 } finally {
                     REFRESHING.set(false);
                 }
+                refreshScan();
             });
         } catch (RuntimeException e) {
             REFRESHING.set(false);
@@ -176,13 +353,25 @@ public final class WrappedState {
         }
     }
 
+    private static void refreshScan() {
+        flow().ifPresent(ScanFlow::refresh);
+    }
+
     public static Optional<WrappedData> data() {
         return Optional.ofNullable(data);
     }
 
+    private static boolean scanCoversMerge() {
+        try {
+            return flow().map(ScanFlow::coversMerge).orElse(false);
+        } catch (RuntimeException | LinkageError e) {
+            return false;
+        }
+    }
+
     public static boolean shouldAskMerge() {
         WrappedModel m = model;
-        if (m == null || mergeAnswered) {
+        if (m == null || mergeAnswered || scanPending || scanCoversMerge()) {
             return false;
         }
         try {

@@ -87,7 +87,7 @@ public record LogDirs(Path primary, List<Path> dirs, Optional<Path> active) {
         return List.copyOf(out.values());
     }
 
-    static Optional<Path> activeLog() {
+    public static Optional<Path> activeLog() {
         try {
             Class<?> manager = Class.forName("org.apache.logging.log4j.LogManager");
             Object context = manager.getMethod("getContext", boolean.class).invoke(null, false);

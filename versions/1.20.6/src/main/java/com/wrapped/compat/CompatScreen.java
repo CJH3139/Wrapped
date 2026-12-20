@@ -20,6 +20,10 @@ public abstract class CompatScreen extends Screen {
         return false;
     }
 
+    protected boolean onScroll(double x, double y, double amount) {
+        return false;
+    }
+
     protected final void addButton(String label, int x, int y, int w, int h, Runnable onPress) {
         addRenderableWidget(Button.builder(Component.literal(label), b -> onPress.run()).bounds(x, y, w, h).build());
     }
@@ -61,5 +65,10 @@ public abstract class CompatScreen extends Screen {
     @Override
     public final boolean keyPressed(int key, int scanCode, int modifiers) {
         return onKey(key) || super.keyPressed(key, scanCode, modifiers);
+    }
+
+    @Override
+    public final boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        return onScroll(x, y, scrollY) || super.mouseScrolled(x, y, scrollX, scrollY);
     }
 }

@@ -64,6 +64,20 @@ class InstanceCacheTest {
     }
 
     @Test
+    void versionFiveCacheFromBeforeForgeLinesIsIgnored() throws IOException {
+        InstanceCache cache = InstanceCache.load(dir);
+        FileRecord r = sample();
+        cache.put(r.fileName(), 10, 20, r);
+        cache.save();
+        Path file = dir.resolve("wrapped").resolve("cache.json");
+        String saved = Files.readString(file);
+        String five = saved.replaceFirst("\"version\"\\s*:\\s*\\d+", "\"version\": 5");
+        assertTrue(five.contains("\"version\": 5"));
+        Files.writeString(file, five);
+        assertTrue(InstanceCache.load(dir).get(r.fileName(), 10, 20).isEmpty());
+    }
+
+    @Test
     void corruptFileStartsEmpty() throws IOException {
         Files.createDirectories(dir.resolve("wrapped"));
         Files.writeString(dir.resolve("wrapped").resolve("cache.json"), "{not json");

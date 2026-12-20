@@ -18,6 +18,13 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.zip.GZIPOutputStream;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Layout;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.FileAppender;
+import org.apache.logging.log4j.core.config.Configuration;
+import org.apache.logging.log4j.core.layout.PatternLayout;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -155,5 +162,38 @@ class LogDirsTest {
     @Test
     void noOneClientClustersWithoutTheFolder() {
         assertTrue(LogDirs.oneClientClusters(root.resolve(".minecraft")).isEmpty());
+    }
+
+    @Test
+    void activeLogIsFoundFromLog4jFileAppender() throws IOException, ReflectiveOperationException {
+        Assumptions.assumeTrue(LogManager.getContext(false) instanceof LoggerContext, "log4j core is not present");
+        LoggerContext context = (LoggerContext) LogManager.getContext(false);
+        Configuration config = context.getConfiguration();
+        Path latest = Files.createDirectories(root.resolve("logs")).resolve("latest.log");
+        Object builder = FileAppender.newBuilder();
+        builder = set(builder, String.class, "wrapped-test-latest", "setName", "withName");
+        builder = set(builder, String.class, latest.toString(), "setFileName", "withFileName");
+        builder = set(builder, Layout.class, PatternLayout.createDefaultLayout(), "setLayout", "withLayout");
+        FileAppender appender = (FileAppender) builder.getClass().getMethod("build").invoke(builder);
+        appender.start();
+        config.addAppender(appender);
+        try {
+            assertEquals(Optional.of(latest.toAbsolutePath().normalize()), LogDirs.activeLog());
+        } finally {
+            config.getAppenders().remove(appender.getName());
+            appender.stop();
+        }
+    }
+
+    private static Object set(Object builder, Class<?> type, Object value, String... names)
+            throws ReflectiveOperationException {
+        for (String name : names) {
+            try {
+                return builder.getClass().getMethod(name, type).invoke(builder, value);
+            } catch (NoSuchMethodException e) {
+                continue;
+            }
+        }
+        throw new NoSuchMethodException(String.join(" or ", names));
     }
 }

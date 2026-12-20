@@ -29,7 +29,7 @@ import java.util.stream.Stream;
 public final class HistoryLoader {
     private static final System.Logger LOGGER = System.getLogger("wrapped");
     static final int SAVE_EVERY = 50;
-    static final Comparator<LogFileName> ORDER = Comparator.comparing(LogFileName::date)
+    public static final Comparator<LogFileName> ORDER = Comparator.comparing(LogFileName::date)
             .thenComparing(LogFileName::latest)
             .thenComparingInt(LogFileName::index);
 
@@ -143,7 +143,7 @@ public final class HistoryLoader {
         }
     }
 
-    static int threads() {
+    public static int threads() {
         return Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
     }
 

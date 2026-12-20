@@ -18,12 +18,17 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributeView;
+import java.nio.file.attribute.FileTime;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -100,9 +105,21 @@ class WrappedModelTest {
     }
 
     private static void world(Path gameDir, String name, String statsDir, int mined) throws IOException {
-        Path stats = Files.createDirectories(gameDir.resolve("saves").resolve(name).resolve(statsDir))
-                .resolve(ID + ".json");
+        Path world = gameDir.resolve("saves").resolve(name);
+        Path stats = Files.createDirectories(world.resolve(statsDir)).resolve(ID + ".json");
         Files.writeString(stats, "{\"stats\":{\"minecraft:mined\":{\"minecraft:stone\":" + mined + "}}}");
+        playedThisYear(world, stats);
+    }
+
+    private static FileTime at(LocalDateTime time) {
+        return FileTime.from(time.atZone(ZoneId.systemDefault()).toInstant());
+    }
+
+    private static void playedThisYear(Path world, Path stats) throws IOException {
+        FileTime made = at(LocalDateTime.of(TODAY.getYear(), 6, 1, 10, 0));
+        Files.getFileAttributeView(stats, BasicFileAttributeView.class)
+                .setTimes(at(LocalDateTime.of(TODAY.getYear(), 6, 1, 12, 0)), null, made);
+        Files.getFileAttributeView(world, BasicFileAttributeView.class).setTimes(null, null, made);
     }
 
     private static long mined(List<Card> deck) {
@@ -112,7 +129,7 @@ class WrappedModelTest {
 
     @Test
     void totalAddsSingleplayerWorldsFromEveryMergedInstance() throws IOException {
-        int year = LocalDate.now().getYear();
+        int year = TODAY.getYear();
         Path other = instance("other");
         log(other, year + "-01-02", "minehut.com");
         world(other, "Survival", "players/stats", 40);
@@ -131,7 +148,7 @@ class WrappedModelTest {
 
     @Test
     void refreshPicksUpWorldsAnotherInstanceSavedMeanwhile() throws IOException {
-        int year = LocalDate.now().getYear();
+        int year = TODAY.getYear();
         Path here = instance("here");
         log(here, year + "-01-03", "minehut.com");
         WrappedModel model = load(here);
@@ -147,7 +164,7 @@ class WrappedModelTest {
 
     @Test
     void aWorldCopiedIntoAnotherInstanceCountsOnceInTotal() throws IOException {
-        int year = LocalDate.now().getYear();
+        int year = TODAY.getYear();
         Path other = instance("other");
         log(other, year + "-01-02", "minehut.com");
         world(other, "Survival", "stats", 40);
@@ -200,15 +217,16 @@ class WrappedModelTest {
 
     @Test
     void failedDeckBuildFallsBackToTitleAndIsNotMemoized() throws IOException {
-        int year = LocalDate.now().getYear();
+        int year = TODAY.getYear();
         Path here = instance("here");
         log(here, year + "-01-02", "minehut.com");
         Path stats = Files.createDirectories(here.resolve("saves").resolve("W").resolve("stats"))
                 .resolve(ID + ".json");
         Files.writeString(stats, "{\"stats\":{\"minecraft:used\":{\"minecraft:stone\":5}}}");
+        playedThisYear(here.resolve("saves").resolve("W"), stats);
         WrappedModel model = WrappedModel.load(here, data(), NAME, ID, k -> {
             throw new IllegalStateException("registry");
-        }, LocalDate.now(), LogDirs::only);
+        }, TODAY, LogDirs::only);
         assertTrue(model.built(year, false).isEmpty());
         assertEquals(List.of(new Card.Title(year)), model.deck(year, false));
         assertEquals(List.of(new Card.Title(year)), model.data().totalDeck().apply(year));
@@ -404,5 +422,38 @@ class WrappedModelTest {
         log(here, "2026-03-02", "minehut.com");
         load(here);
         assertFalse(old.equals(Files.getLastModifiedTime(file)));
+    }
+
+    @Test
+    void declinedInstanceWithExtraLogFoldersWritesNothingToTotal() throws IOException {
+        Path here = instance("here");
+        log(here, "2026-03-01", "minehut.com");
+        Path work = instance("work");
+        log(work, "2026-03-02", "hypixel.net");
+        Path cluster = instance("cluster");
+        log(cluster, "2026-03-03", "example.org");
+        Function<Path, LogDirs> all = g -> new LogDirs(g.resolve("logs"),
+                List.of(g.resolve("logs"), work.resolve("logs"), cluster.resolve("logs")), Optional.empty());
+        WrappedModel model = WrappedModel.load(here, data(), NAME, ID, k -> false, TODAY, all);
+        model.answerMerge(false);
+        model.refresh(TODAY);
+        WrappedModel.load(here, data(), NAME, ID, k -> false, TODAY, all).refresh(TODAY);
+        assertTrue(TotalStore.load(data(), ID).isDeclined(here));
+        assertEquals(0, TotalStore.load(data(), ID).records().size());
+        assertTrue(hours(model.deck(2026, false)) > 4);
+    }
+
+    @Test
+    void logFoldersAreRediscoveredOnRefresh() throws IOException {
+        Path game = instance(".minecraft");
+        log(game, "2026-03-01", "minehut.com");
+        WrappedModel model = WrappedModel.load(game, data(), NAME, ID, k -> false, TODAY, LogDirs::find);
+        assertEquals(4, hours(model.deck(2026, false)));
+        Path cluster = Files.createDirectories(dir.resolve("clusters").resolve("26.3 Fabric"));
+        Files.writeString(cluster.resolve(".instance.json"), "{}");
+        Files.createDirectories(cluster.resolve("logs"));
+        log(cluster, "2026-03-02", "hypixel.net");
+        model.refresh(TODAY);
+        assertEquals(7, hours(model.deck(2026, false)));
     }
 }

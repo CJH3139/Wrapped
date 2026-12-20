@@ -154,6 +154,23 @@ public final class Compat {
         show(client, Component.literal(prefix).append(link));
     }
 
+    public static boolean canPickFolder() {
+        return false;
+    }
+
+    public static String clipboard() {
+        try {
+            String text = Minecraft.getInstance().keyboardHandler.getClipboard();
+            return text == null ? "" : text;
+        } catch (RuntimeException | LinkageError e) {
+            return "";
+        }
+    }
+
+    public static Optional<String> pickFolder(String title) {
+        return Optional.empty();
+    }
+
     public static void showMessage(Minecraft client, String text) {
         show(client, Component.literal(text));
     }

@@ -69,6 +69,11 @@ final class StageLayout {
         return new Rect(4, h - 4 - 14, 64, 14);
     }
 
+    static Rect settings(int w, int h) {
+        Rect m = motion(w, h);
+        return new Rect(m.x(), m.y() - 2 - m.h(), m.w(), m.h());
+    }
+
     static int titleYearScale(int w, int h, int yearTextWidth) {
         Rect c = content(w, h);
         int max = Math.max(1, Math.min(c.h() / 3 / LINE, 12));

@@ -24,7 +24,7 @@ public final class WrappedClient implements ClientModInitializer {
                 if (Compat.screen(client) == null) {
                     WrappedState.refresh();
                     WrappedScreen screen = new WrappedScreen(WrappedState::data, WrappedState::shouldAskMerge,
-                            WrappedState::answerMerge);
+                            WrappedState::answerMerge, WrappedState.scanUi());
                     Compat.setScreen(client, screen.opening());
                 }
             }

@@ -76,6 +76,31 @@ class StageLayoutTest {
     }
 
     @Test
+    void settingsButtonDoesNotOverlapOtherControls() {
+        for (int[] s : new int[][] {{320, 240}, {854, 480}, {1920, 1080}}) {
+            int w = s[0];
+            int h = s[1];
+            String where = w + "x" + h;
+            Rect settings = StageLayout.settings(w, h);
+            Rect motion = StageLayout.motion(w, h);
+            assertEquals(motion.h(), settings.h(), where);
+            assertTrue(inside(settings, new Rect(4, 4, w - 8, h - 8)), where + " " + settings);
+            assertTrue(settings.y() + settings.h() <= StageLayout.hintY(h), where + " hint row " + settings);
+            List<Rect> others = new ArrayList<>(List.of(StageLayout.skip(w, h), motion));
+            int scale = StageLayout.titleYearScale(w, h, 24);
+            StageLayout.Title t = StageLayout.title(w, h, 24, scale, true, true);
+            others.add(t.year());
+            others.add(t.previous().orElseThrow());
+            others.add(t.next().orElseThrow());
+            others.add(t.instance());
+            others.add(t.total());
+            for (Rect other : others) {
+                assertFalse(overlaps(settings, other), where + " " + settings + " " + other);
+            }
+        }
+    }
+
+    @Test
     void arrowsHideWithoutYears() {
         StageLayout.Title none = StageLayout.title(640, 360, 24, 4, false, false);
         assertTrue(none.previous().isEmpty());

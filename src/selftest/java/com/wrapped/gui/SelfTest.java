@@ -47,6 +47,7 @@ public final class SelfTest implements ClientModInitializer {
     private WrappedData data;
     private WrappedScreen screen;
     private boolean failed;
+    private SelfTestScanSteps scanSteps;
 
     @Override
     public void onInitializeClient() {
@@ -77,6 +78,9 @@ public final class SelfTest implements ClientModInitializer {
             startedAt = now;
             phaseAt = now;
             Files.createDirectories(out);
+            client.options.pauseOnLostFocus = false;
+            report.add("pauseOnLostFocus set to false from code");
+            flush();
             return;
         }
         long since = now - phaseAt;
@@ -206,7 +210,39 @@ public final class SelfTest implements ClientModInitializer {
                     Files.copy(latest, out.resolve("export.png"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                     report.add("export bytes " + Files.size(latest));
                 }
-                finish(client);
+                report.add("instance scan screens");
+                flush();
+                scanSteps = new SelfTestScanSteps(new SelfTestScanSteps.Out() {
+                    @Override
+                    public void check(boolean ok, String what) {
+                        SelfTest.this.check(ok, what);
+                    }
+
+                    @Override
+                    public void capture(String name) {
+                        captureAs(client, name);
+                    }
+
+                    @Override
+                    public void note(String line) {
+                        report.add(line);
+                    }
+                }, client, data);
+                phase = 30;
+                phaseAt = now;
+            }
+            case 30 -> {
+                scanSteps.tick();
+                if (scanSteps.done()) {
+                    finish(client);
+                    return;
+                }
+                if (since < scanSteps.waitMs()) {
+                    return;
+                }
+                phaseAt = now;
+                scanSteps.runNext();
+                flush();
             }
             default -> {
             }
@@ -319,7 +355,14 @@ public final class SelfTest implements ClientModInitializer {
 
     private void capture(Minecraft client, String label) {
         int index = shot++;
-        Path file = out.resolve(String.format("%02d_%s.png", index, label));
+        save(client, out.resolve(String.format("%02d_%s.png", index, label)));
+    }
+
+    private void captureAs(Minecraft client, String name) {
+        save(client, out.resolve(name + ".png"));
+    }
+
+    private void save(Minecraft client, Path file) {
         Compat.grabFrame(client, writer, pixels -> {
             try {
                 Compat.writePng(pixels.argb(), pixels.width(), pixels.height(), file);
@@ -346,6 +389,16 @@ public final class SelfTest implements ClientModInitializer {
         StringWriter w = new StringWriter();
         t.printStackTrace(new PrintWriter(w));
         return w.toString();
+    }
+
+    private void flush() {
+        try {
+            List<String> lines = new ArrayList<>(report);
+            lines.add("RESULT RUNNING");
+            Files.write(out.resolve("report.txt"), lines, StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException e) {
+            System.err.println("WRAPPED_SELFTEST could not write report " + e);
+        }
     }
 
     private void finish(Minecraft client) {

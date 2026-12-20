@@ -6,6 +6,7 @@ import com.wrapped.compat.CompatScreen;
 import com.wrapped.compat.Gfx;
 import com.wrapped.compat.UiSound;
 import com.wrapped.gui.CardTiming.Cue;
+import com.wrapped.scan.ScanView;
 import com.wrapped.store.Settings;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -26,6 +27,7 @@ public class WrappedScreen extends CompatScreen {
     private static final String SKIP = "Skip";
     private static final String MOTION_ON = "Motion: On";
     private static final String MOTION_OFF = "Motion: Off";
+    private static final String SETTINGS = "Settings";
     private static final long MAX_STEP_MS = 50;
     private static final float TICK_VOLUME = 0.35f;
     private static final float WHOOSH_PITCH = 1.3f;
@@ -37,14 +39,83 @@ public class WrappedScreen extends CompatScreen {
         PREVIOUS_YEAR, NEXT_YEAR, INSTANCE, TOTAL
     }
 
+    private static final ScanUi NO_SCAN = new ScanUi() {
+        @Override
+        public Optional<Prompt> prompt() {
+            return Optional.empty();
+        }
+
+        @Override
+        public void answer(Answer answer) {
+        }
+
+        @Override
+        public void dismiss() {
+        }
+
+        @Override
+        public Optional<String> status() {
+            return Optional.empty();
+        }
+
+        @Override
+        public boolean available() {
+            return false;
+        }
+
+        @Override
+        public boolean sandboxed() {
+            return false;
+        }
+
+        @Override
+        public boolean on() {
+            return false;
+        }
+
+        @Override
+        public void setOn(boolean on) {
+        }
+
+        @Override
+        public List<ScanView.Row> rows() {
+            return List.of();
+        }
+
+        @Override
+        public void setSource(String key, boolean on) {
+        }
+
+        @Override
+        public void addFolder(Path folder, Consumer<Added> result) {
+        }
+
+        @Override
+        public void scanAgain() {
+        }
+
+        @Override
+        public void forget() {
+        }
+
+        @Override
+        public int failures() {
+            return 0;
+        }
+    };
+
     private final Supplier<Optional<WrappedData>> data;
     private final BooleanSupplier askMerge;
     private final Consumer<Boolean> answerMerge;
+    private final ScanUi scan;
     private final Particles particles = new Particles();
     private final Shake shake = new Shake();
     private final List<Cue> queued = new ArrayList<>();
     private boolean mergeAsked;
+    private boolean scanAsked;
     private boolean restartTitle;
+    private boolean heldBack;
+    private boolean reloadSettings;
     private WrappedData loaded;
     private int year;
     private boolean total;
@@ -69,15 +140,22 @@ public class WrappedScreen extends CompatScreen {
 
     public WrappedScreen(Supplier<Optional<WrappedData>> data, BooleanSupplier askMerge,
             Consumer<Boolean> answerMerge) {
+        this(data, askMerge, answerMerge, NO_SCAN);
+    }
+
+    public WrappedScreen(Supplier<Optional<WrappedData>> data, BooleanSupplier askMerge,
+            Consumer<Boolean> answerMerge, ScanUi scan) {
         super("Wrapped");
         this.data = data;
         this.askMerge = askMerge;
         this.answerMerge = answerMerge;
+        this.scan = scan;
     }
 
     @Override
     protected void init() {
-        if (settings == null) {
+        if (settings == null || reloadSettings) {
+            reloadSettings = false;
             settings = Settings.load(gameDir());
         }
         if (restartTitle) {
@@ -145,24 +223,100 @@ public class WrappedScreen extends CompatScreen {
         }
     }
 
+    private record Due(ScreenGate gate, Optional<ScanUi.Prompt> prompt) {
+    }
+
     public CompatScreen opening() {
-        if (!mergeAsked && askMerge.getAsBoolean()) {
-            mergeAsked = true;
-            restartTitle = true;
-            return new MergePrompt(this, answerMerge);
+        Due due = due(true);
+        if (due.gate() == ScreenGate.SCAN_PROMPT) {
+            return scanScreen(due.prompt().get());
+        }
+        if (due.gate() == ScreenGate.MERGE_PROMPT) {
+            return mergeScreen();
         }
         return this;
     }
 
-    private boolean mergePending() {
-        if (loaded == null || mergeAsked) {
+    private CompatScreen mergeScreen() {
+        mergeAsked = true;
+        restartTitle = true;
+        return new MergePrompt(this, answerMerge);
+    }
+
+    private Due due(boolean loaded) {
+        if (!loaded || scanSettling()) {
+            return new Due(ScreenGate.of(loaded, true, false, false, mergeAsked), Optional.empty());
+        }
+        Optional<ScanUi.Prompt> prompt = scanPrompt();
+        boolean mergeDue = prompt.isEmpty() && !mergeAsked && askMerge.getAsBoolean();
+        return new Due(ScreenGate.of(true, false, prompt.isPresent(), mergeDue, mergeAsked), prompt);
+    }
+
+    private ScreenGate gate() {
+        ScreenGate gate = due(loaded != null).gate();
+        if (gate == ScreenGate.RECAP) {
+            mergeAsked = true;
+        }
+        return gate;
+    }
+
+    private Optional<ScanUi.Prompt> scanPrompt() {
+        if (scanAsked) {
+            return Optional.empty();
+        }
+        try {
+            return scan.prompt();
+        } catch (RuntimeException | LinkageError e) {
+            return Optional.empty();
+        }
+    }
+
+    private CompatScreen scanScreen(ScanUi.Prompt prompt) {
+        scanAsked = true;
+        restartTitle = true;
+        return new ScanPrompt(this, prompt, scan::answer, this::dismissScan);
+    }
+
+    private void dismissScan() {
+        try {
+            scan.dismiss();
+        } catch (RuntimeException | LinkageError e) {
+            scanAsked = true;
+        }
+    }
+
+    private boolean settingsAvailable() {
+        try {
+            return scan.available();
+        } catch (RuntimeException | LinkageError e) {
             return false;
         }
-        if (askMerge.getAsBoolean()) {
-            return true;
+    }
+
+    private void openSettings() {
+        reloadSettings = true;
+        click();
+        Compat.setScreen(minecraft, new SettingsScreen(this, scan, gameDir()));
+    }
+
+    private Optional<String> scanStatus() {
+        try {
+            return scan.status();
+        } catch (RuntimeException | LinkageError e) {
+            return Optional.empty();
         }
-        mergeAsked = true;
-        return false;
+    }
+
+    private boolean scanSettling() {
+        try {
+            return scan.pending();
+        } catch (RuntimeException | LinkageError e) {
+            return false;
+        }
+    }
+
+    private boolean recap() {
+        return gate() == ScreenGate.RECAP;
     }
 
     @Override
@@ -170,10 +324,21 @@ public class WrappedScreen extends CompatScreen {
         super.tick();
         grabCapture();
         poll();
-        if (mergePending()) {
+        Due due = due(loaded != null);
+        if (due.gate() == ScreenGate.SCAN_PROMPT) {
+            Compat.setScreen(minecraft, scanScreen(due.prompt().get()));
+        } else if (due.gate() == ScreenGate.MERGE_PROMPT) {
+            Compat.setScreen(minecraft, mergeScreen());
+        } else if (due.gate() == ScreenGate.RECAP) {
             mergeAsked = true;
-            restartTitle = true;
-            Compat.setScreen(minecraft, new MergePrompt(this, answerMerge));
+            if (heldBack) {
+                heldBack = false;
+                if (controller.index() == 0) {
+                    rebuild();
+                }
+            }
+        } else if (loaded != null) {
+            heldBack = true;
         }
     }
 
@@ -220,10 +385,11 @@ public class WrappedScreen extends CompatScreen {
         long dt = lastFrame < 0 ? 0 : Math.max(0, Math.min(MAX_STEP_MS, now - lastFrame));
         lastFrame = now;
         Optional<Card> current = controller.card();
-        if (loaded == null || current.isEmpty() || mergePending()) {
+        boolean recap = recap();
+        if (!recap || current.isEmpty()) {
             capture = Capture.NONE;
             queued.clear();
-            message(g, now, loaded == null || mergePending() ? LOADING : EMPTY);
+            message(g, now, recap ? EMPTY : LOADING);
             return;
         }
         Card card = current.get();
@@ -286,6 +452,17 @@ public class WrappedScreen extends CompatScreen {
         boolean summary = card instanceof Card.Summary;
         if (!summary) {
             StageDraw.hint(f, card instanceof Card.Guess ? HINT_GUESS : HINT);
+        }
+        if (card instanceof Card.Title) {
+            scanStatus().ifPresent(status -> {
+                int avail = Math.max(1, width - 2 * (StageLayout.motion(width, height).w() + 8));
+                String t = StageLayout.fitText(status, avail, font::width);
+                f.g().text(font, t, (width - font.width(t)) / 2, StageLayout.hintY(height) - font.lineHeight - 2,
+                        StageDraw.WHITE, true);
+            });
+            if (settingsAvailable()) {
+                CardDraw.button(f.g(), font, SETTINGS, StageLayout.settings(width, height), f.mx(), f.my());
+            }
         }
         CardDraw.button(f.g(), font, reduceMotion() ? MOTION_OFF : MOTION_ON, StageLayout.motion(width, height),
                 f.mx(), f.my());
@@ -401,6 +578,10 @@ public class WrappedScreen extends CompatScreen {
             return true;
         }
         if (card instanceof Card.Title c) {
+            if (StageLayout.settings(width, height).contains(mx, my) && settingsAvailable()) {
+                openSettings();
+                return true;
+            }
             Optional<Control> hit = titleHit(c, mx, my);
             hit.ifPresent(this::titleControl);
             return hit.isPresent();
@@ -490,7 +671,7 @@ public class WrappedScreen extends CompatScreen {
 
     @Override
     protected boolean onClick(double x, double y, int button) {
-        if (loaded == null || mergePending() || button != Compat.MOUSE_LEFT) {
+        if (button != Compat.MOUSE_LEFT || !recap()) {
             return false;
         }
         long now = now();
@@ -512,7 +693,7 @@ public class WrappedScreen extends CompatScreen {
 
     @Override
     protected boolean onKey(int key) {
-        if (loaded != null && !mergePending()) {
+        if (recap()) {
             if (key == Compat.KEY_SPACE || key == Compat.KEY_RIGHT) {
                 long now = now();
                 sync(now);

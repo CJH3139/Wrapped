@@ -6,12 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.wrapped.stats.FileRecord;
 import com.wrapped.world.WorldTally;
+import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -67,6 +71,30 @@ class TotalStoreTest {
         s.decline(dir.resolve("i2"));
         assertFalse(s.shouldAsk(dir.resolve("i1")));
         assertFalse(s.shouldAsk(dir.resolve("i2")));
+    }
+
+    @Test
+    void keyLookupsCompareStoredStringsWithoutResolvingPaths() throws IOException {
+        TotalStore s = TotalStore.load(dir, UUID.randomUUID());
+        Path merged = Files.createDirectories(dir.resolve("i1"));
+        Path declined = Files.createDirectories(dir.resolve("i2"));
+        s.merge(merged, List.of());
+        s.decline(declined);
+        s.putWorlds(merged, Map.of());
+        assertTrue(s.isMergedKey(TotalStore.key(merged)));
+        assertTrue(s.isDeclinedKey(TotalStore.key(declined)));
+        assertTrue(s.hasWorldsKey(TotalStore.key(merged)));
+        assertFalse(s.isMergedKey(TotalStore.key(declined)));
+        assertFalse(s.isDeclinedKey(TotalStore.key(merged)));
+        assertFalse(s.hasWorldsKey(TotalStore.key(declined)));
+        String roundabout = dir.resolve("i2").resolve("..").resolve("i1").toString();
+        assertTrue(s.isMerged(Path.of(roundabout)));
+        assertFalse(s.isMergedKey(roundabout));
+        for (String empty : new String[] {"", null}) {
+            assertFalse(s.isMergedKey(empty));
+            assertFalse(s.isDeclinedKey(empty));
+            assertFalse(s.hasWorldsKey(empty));
+        }
     }
 
     @Test
@@ -165,5 +193,62 @@ class TotalStoreTest {
         assertTrue(back.isMerged(b));
         assertEquals(List.of(Map.of("B#1", t(3, 30))), back.worldsExcept(a, 2026));
         assertEquals(List.of(Map.of("A#1", t(4, 40))), back.worldsExcept(b, 2026));
+    }
+
+    @Test
+    void isDeclinedIsTrueOnlyAfterDecline() {
+        TotalStore s = TotalStore.load(dir, UUID.randomUUID());
+        assertFalse(s.isDeclined(dir.resolve("i1")));
+        s.decline(dir.resolve("i1"));
+        s.merge(dir.resolve("i2"), List.of());
+        assertTrue(s.isDeclined(dir.resolve("i1")));
+        assertFalse(s.isDeclined(dir.resolve("i2")));
+        s.merge(dir.resolve("i1"), List.of());
+        assertFalse(s.isDeclined(dir.resolve("i1")));
+    }
+
+    @Test
+    void hasWorldsIsTrueOnlyAfterPutWorlds() {
+        TotalStore s = TotalStore.load(dir, UUID.randomUUID());
+        assertFalse(s.hasWorlds(dir.resolve("i1")));
+        s.merge(dir.resolve("i1"), List.of());
+        assertFalse(s.hasWorlds(dir.resolve("i1")));
+        s.putWorlds(dir.resolve("i1"), Map.of());
+        assertTrue(s.hasWorlds(dir.resolve("i1")));
+        assertFalse(s.hasWorlds(dir.resolve("i2")));
+    }
+
+    private static void link(Path link, Path target) throws IOException, InterruptedException {
+        try {
+            Files.createSymbolicLink(link, target);
+            return;
+        } catch (IOException | UnsupportedOperationException | SecurityException e) {
+            if (File.separatorChar != '\\') {
+                return;
+            }
+        }
+        Process p = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
+                .redirectErrorStream(true).start();
+        p.getInputStream().readAllBytes();
+        p.waitFor();
+    }
+
+    @Test
+    void keyFoldsCaseOnWindowsAndResolvesRealPath() throws Exception {
+        boolean windows = File.separatorChar == '\\';
+        Path real = Files.createDirectories(dir.resolve("Real").resolve("Game"));
+        String key = TotalStore.key(real);
+        if (windows) {
+            assertEquals(key, TotalStore.key(Path.of(real.toString().toUpperCase(Locale.ROOT))));
+        }
+
+        Path missing = dir.resolve("Nope").resolve("A").resolve("..").resolve("B");
+        String expected = missing.toAbsolutePath().normalize().toString();
+        assertEquals(windows ? expected.toLowerCase(Locale.ROOT) : expected, TotalStore.key(missing));
+
+        Path alias = dir.resolve("Alias");
+        link(alias, real);
+        Assumptions.assumeTrue(Files.exists(alias), "links cannot be created here");
+        assertEquals(key, TotalStore.key(alias));
     }
 }

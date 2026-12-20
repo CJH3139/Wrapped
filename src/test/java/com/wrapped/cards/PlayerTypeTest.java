@@ -8,6 +8,8 @@ import com.wrapped.stats.ServerStat;
 import com.wrapped.stats.YearStats;
 import com.wrapped.world.WorldStats;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -49,11 +51,55 @@ class PlayerTypeTest {
         assertFalse(PlayerType.chatty(1000, 0));
     }
 
+    private static ServerStat visit(String host, Duration time) {
+        return new ServerStat(host, time, 1, 1, LocalDate.of(2026, 1, 1));
+    }
+
+    private static List<ServerStat> played(long... hours) {
+        List<ServerStat> servers = new ArrayList<>();
+        for (int i = 0; i < hours.length; i++) {
+            servers.add(Fixtures.server("s" + i, hours[i]));
+        }
+        return servers;
+    }
+
     @Test
     void serverHopper() {
-        YearStats y = stats(List.of(Fixtures.server("a", 30), Fixtures.server("b", 25), Fixtures.server("c", 20),
-                Fixtures.server("d", 15), Fixtures.server("e", 10)), Fixtures.evenly(), 0);
+        YearStats y = stats(played(30, 20, 10, 10, 8, 6, 5, 5, 3, 3), Fixtures.evenly(), 0);
         assertEquals(PlayerType.SERVER_HOPPER, PlayerType.classify(y, Optional.empty()));
+    }
+
+    @Test
+    void nineServersIsNotAHopper() {
+        YearStats y = stats(played(30, 20, 10, 10, 8, 6, 5, 5, 6), Fixtures.evenly(), 0);
+        assertEquals(PlayerType.EXPLORER, PlayerType.classify(y, Optional.empty()));
+    }
+
+    @Test
+    void shortVisitsDoNotCountTowardHopper() {
+        List<ServerStat> servers = played(30, 20, 10, 10, 8, 6, 5, 5, 6);
+        for (int i = 0; i < 40; i++) {
+            servers.add(visit("lobby" + i, Duration.ofMinutes(59)));
+        }
+        YearStats y = stats(servers, Fixtures.evenly(), 0);
+        assertEquals(49, y.uniqueServers());
+        assertEquals(9, PlayerType.playedServers(y));
+        assertEquals(PlayerType.EXPLORER, PlayerType.classify(y, Optional.empty()));
+    }
+
+    @Test
+    void exactlyAnHourCounts() {
+        List<ServerStat> servers = played(30, 20, 10, 10, 8, 6, 5, 5, 5);
+        servers.add(visit("edge", Duration.ofHours(1)));
+        YearStats y = stats(servers, Fixtures.evenly(), 0);
+        assertEquals(10, PlayerType.playedServers(y));
+        assertEquals(PlayerType.SERVER_HOPPER, PlayerType.classify(y, Optional.empty()));
+    }
+
+    @Test
+    void tenServersWithOneHoldingHalfIsNotAHopper() {
+        YearStats y = stats(played(50, 10, 8, 7, 6, 5, 5, 4, 3, 2), Fixtures.evenly(), 0);
+        assertEquals(PlayerType.EXPLORER, PlayerType.classify(y, Optional.empty()));
     }
 
     @Test

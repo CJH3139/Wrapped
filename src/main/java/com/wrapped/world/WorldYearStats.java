@@ -16,7 +16,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -47,14 +49,65 @@ public final class WorldYearStats {
 
     public static Optional<Map<String, WorldTally>> perWorld(int year, Path savesDir, Path snapshotsDir, UUID uuid,
                                                              Predicate<String> isBlockItem) {
-        return perWorld(year, savesDir, snapshotsDir, uuid, isBlockItem, WorldYearStats::creationTime);
+        return perWorld(year, savesDir, snapshotsDir, uuid, isBlockItem, WorldYearStats::creationTime, () -> false);
+    }
+
+    public static Optional<Map<String, WorldTally>> perWorld(int year, Path savesDir, Path snapshotsDir, UUID uuid,
+                                                             Predicate<String> isBlockItem,
+                                                             BooleanSupplier cancelled) {
+        return perWorld(year, savesDir, snapshotsDir, uuid, isBlockItem, WorldYearStats::creationTime, cancelled);
     }
 
     static Optional<Map<String, WorldTally>> perWorld(int year, Path savesDir, Path snapshotsDir, UUID uuid,
                                                       Predicate<String> isBlockItem,
                                                       Function<Path, Optional<Instant>> creationTime) {
+        return perWorld(year, savesDir, snapshotsDir, uuid, isBlockItem, creationTime, () -> false);
+    }
+
+    private static Optional<Map<String, WorldTally>> perWorld(int year, Path savesDir, Path snapshotsDir, UUID uuid,
+                                                              Predicate<String> isBlockItem,
+                                                              Function<Path, Optional<Instant>> creationTime,
+                                                              BooleanSupplier cancelled) {
+        Optional<List<Path>> listed = worlds(savesDir);
+        if (listed.isEmpty()) {
+            return Optional.empty();
+        }
+        List<Path> worlds = listed.get();
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDateTime start = LocalDateTime.of(year, 1, 1, 0, 0);
+        LocalDateTime end = start.plusYears(1);
+        WorldSnapshots snapshots = new WorldSnapshots(snapshotsDir);
+        Map<String, WorldTally> out = new HashMap<>();
+        for (Path world : worlds) {
+            if (cancelled.getAsBoolean()) {
+                return Optional.empty();
+            }
+            worldYear(world, snapshots, uuid, isBlockItem, creationTime, zone, start, end)
+                    .ifPresent(d -> out.merge(identity(world), WorldTally.of(d), WorldTally::plus));
+        }
+        return Optional.of(out);
+    }
+
+    public static Optional<Set<String>> identities(Path savesDir) {
+        return identities(savesDir, () -> false);
+    }
+
+    public static Optional<Set<String>> identities(Path savesDir, BooleanSupplier cancelled) {
+        return worlds(savesDir).flatMap(worlds -> {
+            Set<String> out = new TreeSet<>();
+            for (Path world : worlds) {
+                if (cancelled.getAsBoolean()) {
+                    return Optional.empty();
+                }
+                out.add(identity(world));
+            }
+            return Optional.of(out);
+        });
+    }
+
+    private static Optional<List<Path>> worlds(Path savesDir) {
         if (!Files.isDirectory(savesDir)) {
-            return Optional.of(Map.of());
+            return Optional.of(List.of());
         }
         List<Path> worlds = new ArrayList<>();
         try (Stream<Path> dirs = Files.list(savesDir)) {
@@ -63,16 +116,7 @@ public final class WorldYearStats {
             LOGGER.log(Level.WARNING, "Could not list worlds in " + savesDir, e);
             return Optional.empty();
         }
-        ZoneId zone = ZoneId.systemDefault();
-        LocalDateTime start = LocalDateTime.of(year, 1, 1, 0, 0);
-        LocalDateTime end = start.plusYears(1);
-        WorldSnapshots snapshots = new WorldSnapshots(snapshotsDir);
-        Map<String, WorldTally> out = new HashMap<>();
-        for (Path world : worlds) {
-            worldYear(world, snapshots, uuid, isBlockItem, creationTime, zone, start, end)
-                    .ifPresent(d -> out.merge(identity(world), WorldTally.of(d), WorldTally::plus));
-        }
-        return Optional.of(out);
+        return Optional.of(worlds);
     }
 
     static String identity(Path world) {

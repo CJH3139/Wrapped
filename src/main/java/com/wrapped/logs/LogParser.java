@@ -22,21 +22,24 @@ public final class LogParser {
     }
 
     public static final class Lines {
+        private final Prefix prefix = new Prefix();
         private int lastSecond = -1;
         private int firstSecond = -1;
 
         public LogEvent accept(String line) {
-            int seconds = prefixSeconds(line);
-            if (seconds < 0) {
+            if (!prefix.read(line)) {
                 return null;
             }
+            int seconds = prefix.seconds;
             if (firstSecond < 0) {
                 firstSecond = seconds;
             }
             lastSecond = seconds;
-            int close = line.indexOf(']', 12);
-            String thread = line.substring(12, close);
-            String msg = line.substring(close + 3);
+            if (prefix.redirected(line)) {
+                return null;
+            }
+            String thread = line.substring(prefix.threadStart, prefix.threadEnd);
+            String msg = line.substring(prefix.messageStart);
             return event(LocalTime.ofSecondOfDay(seconds), thread, msg);
         }
 
@@ -62,37 +65,140 @@ public final class LogParser {
     }
 
     public static Optional<LocalTime> lastTime(List<String> lines) {
+        Prefix prefix = new Prefix();
         for (int i = lines.size() - 1; i >= 0; i--) {
-            int seconds = prefixSeconds(lines.get(i));
-            if (seconds >= 0) {
-                return Optional.of(LocalTime.ofSecondOfDay(seconds));
+            if (prefix.read(lines.get(i))) {
+                return Optional.of(LocalTime.ofSecondOfDay(prefix.seconds));
             }
         }
         return Optional.empty();
     }
 
-    static int prefixSeconds(String line) {
-        if (line.length() < 16 || line.charAt(0) != '[' || line.charAt(3) != ':' || line.charAt(6) != ':'
-                || line.charAt(9) != ']' || line.charAt(10) != ' ' || line.charAt(11) != '[') {
+    private static final class Prefix {
+        private static final int DATE_MAX = 16;
+        private static final String[] LEVELS = {"INFO", "WARN", "ERROR", "DEBUG", "FATAL", "TRACE"};
+
+        int seconds;
+        int threadStart;
+        int threadEnd;
+        int loggerStart;
+        int loggerEnd;
+        int messageStart;
+
+        boolean read(String line) {
+            int n = line.length();
+            if (n < 16 || line.charAt(0) != '[') {
+                return false;
+            }
+            int at = 1;
+            if (line.charAt(3) != ':' || line.charAt(6) != ':') {
+                at = timeAfterDate(line);
+                if (at < 0 || at + 8 >= n || line.charAt(at + 2) != ':' || line.charAt(at + 5) != ':') {
+                    return false;
+                }
+            }
+            int h = twoDigits(line, at);
+            int m = twoDigits(line, at + 3);
+            int s = twoDigits(line, at + 6);
+            if (h < 0 || m < 0 || s < 0) {
+                return false;
+            }
+            int end = at + 8;
+            if (line.charAt(end) == '.') {
+                if (end + 4 >= n || !digit(line.charAt(end + 1)) || !digit(line.charAt(end + 2))
+                        || !digit(line.charAt(end + 3))) {
+                    return false;
+                }
+                end += 4;
+            }
+            if (end + 2 >= n || line.charAt(end) != ']' || line.charAt(end + 1) != ' ' || line.charAt(end + 2) != '[') {
+                return false;
+            }
+            int start = end + 3;
+            int close = line.indexOf(']', start);
+            if (close <= start || close + 2 >= n) {
+                return false;
+            }
+            int message;
+            int logger = close;
+            int loggerClose = close;
+            if (line.charAt(close + 1) == ':' && line.charAt(close + 2) == ' ') {
+                message = close + 3;
+            } else if (line.charAt(close + 1) == ' ' && line.charAt(close + 2) == '[') {
+                logger = close + 3;
+                loggerClose = line.indexOf(']', logger);
+                if (loggerClose < 0 || loggerClose + 2 >= n || line.charAt(loggerClose + 1) != ':'
+                        || line.charAt(loggerClose + 2) != ' ' || !leveled(line, start, close) || opens(line, start, close)
+                        || opens(line, logger, loggerClose)) {
+                    return false;
+                }
+                message = loggerClose + 3;
+            } else {
+                return false;
+            }
+            seconds = Math.min(h, 23) * 3600 + Math.min(m, 59) * 60 + Math.min(s, 59);
+            threadStart = start;
+            threadEnd = close;
+            loggerStart = logger;
+            loggerEnd = loggerClose;
+            messageStart = message;
+            return true;
+        }
+
+        boolean redirected(String line) {
+            int length = loggerEnd - loggerStart;
+            if (length < 6 || (length > 6 && line.charAt(loggerStart + 6) != '/')) {
+                return false;
+            }
+            return line.startsWith("STDOUT", loggerStart) || line.startsWith("STDERR", loggerStart);
+        }
+
+        private static int timeAfterDate(String line) {
+            int limit = Math.min(line.length(), DATE_MAX + 2);
+            for (int i = 1; i < limit; i++) {
+                char c = line.charAt(i);
+                if (c == ' ') {
+                    return i > 1 ? i + 1 : -1;
+                }
+                if (c == ']' || c == '[') {
+                    return -1;
+                }
+            }
             return -1;
         }
-        int h = twoDigits(line, 1);
-        int m = twoDigits(line, 4);
-        int s = twoDigits(line, 7);
-        if (h < 0 || m < 0 || s < 0) {
-            return -1;
+
+        private static boolean leveled(String line, int from, int to) {
+            int slash = line.lastIndexOf('/', to - 1);
+            if (slash < from) {
+                return false;
+            }
+            int length = to - slash - 1;
+            for (String level : LEVELS) {
+                if (length == level.length() && line.startsWith(level, slash + 1)) {
+                    return true;
+                }
+            }
+            return false;
         }
-        int close = line.indexOf(']', 12);
-        if (close <= 12 || close + 2 >= line.length() || line.charAt(close + 1) != ':' || line.charAt(close + 2) != ' ') {
-            return -1;
+
+        private static boolean opens(String line, int from, int to) {
+            for (int i = from; i < to; i++) {
+                if (line.charAt(i) == '[') {
+                    return true;
+                }
+            }
+            return false;
         }
-        return Math.min(h, 23) * 3600 + Math.min(m, 59) * 60 + Math.min(s, 59);
+    }
+
+    private static boolean digit(char c) {
+        return c >= '0' && c <= '9';
     }
 
     private static int twoDigits(String line, int at) {
         char a = line.charAt(at);
         char b = line.charAt(at + 1);
-        if (a < '0' || a > '9' || b < '0' || b > '9') {
+        if (!digit(a) || !digit(b)) {
             return -1;
         }
         return (a - '0') * 10 + (b - '0');

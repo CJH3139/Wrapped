@@ -3,6 +3,7 @@ package com.wrapped.cards;
 import com.wrapped.stats.ServerStat;
 import com.wrapped.stats.YearStats;
 import com.wrapped.world.WorldStats;
+import java.time.Duration;
 import java.util.Optional;
 
 public enum PlayerType {
@@ -14,7 +15,8 @@ public enum PlayerType {
     MINER,
     EXPLORER;
 
-    static final int HOPPER_MIN_SERVERS = 5;
+    static final int HOPPER_MIN_SERVERS = 10;
+    static final Duration HOPPER_MIN_SERVER_TIME = Duration.ofHours(1);
     static final double HOPPER_MAX_TOP_SHARE = 0.5;
     static final double LOYAL_MIN_TOP_SHARE = 0.6;
     static final int CHATTERBOX_MIN_MESSAGES = 100;
@@ -39,6 +41,12 @@ public enum PlayerType {
                 && messages / (seconds / 3600.0) >= CHATTERBOX_MIN_PER_HOUR;
     }
 
+    static long playedServers(YearStats stats) {
+        return stats.serversByTime().stream()
+                .filter(s -> s.time().compareTo(HOPPER_MIN_SERVER_TIME) >= 0)
+                .count();
+    }
+
     public static PlayerType classify(YearStats stats, Optional<WorldStats> world) {
         if (nightShare(stats.secondsByHour()) >= NIGHT_OWL_MIN_SHARE) {
             return NIGHT_OWL;
@@ -49,7 +57,7 @@ public enum PlayerType {
         }
         Optional<ServerStat> top = stats.serversByTime().stream().findFirst();
         double topShare = total <= 0 ? 0 : top.map(s -> s.time().toSeconds() / total).orElse(0.0);
-        if (stats.uniqueServers() >= HOPPER_MIN_SERVERS && topShare < HOPPER_MAX_TOP_SHARE) {
+        if (playedServers(stats) >= HOPPER_MIN_SERVERS && topShare < HOPPER_MAX_TOP_SHARE) {
             return SERVER_HOPPER;
         }
         if (top.isPresent() && topShare >= LOYAL_MIN_TOP_SHARE) {

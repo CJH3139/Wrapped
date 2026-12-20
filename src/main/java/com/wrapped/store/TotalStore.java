@@ -135,7 +135,7 @@ public final class TotalStore {
         data.worldsByInstance = worlds;
     }
 
-    static String key(Path gameDir) {
+    public static String key(Path gameDir) {
         Path p = gameDir.toAbsolutePath().normalize();
         try {
             p = p.toRealPath();
@@ -145,55 +145,85 @@ public final class TotalStore {
         return File.separatorChar == '\\' ? s.toLowerCase(Locale.ROOT) : s;
     }
 
-    public synchronized boolean shouldAsk(Path gameDir) {
+    public boolean shouldAsk(Path gameDir) {
         String k = key(gameDir);
-        return !data.mergedInstances.contains(k) && !data.declinedInstances.contains(k);
+        synchronized (this) {
+            return !data.mergedInstances.contains(k) && !data.declinedInstances.contains(k);
+        }
     }
 
-    public synchronized boolean isMerged(Path gameDir) {
-        return data.mergedInstances.contains(key(gameDir));
+    public boolean isMerged(Path gameDir) {
+        return isMergedKey(key(gameDir));
     }
 
-    public synchronized boolean merge(Path gameDir, Collection<FileRecord> records) {
-        boolean changed = false;
-        for (FileRecord r : records) {
-            if (!r.latest() && r.fingerprint() != null) {
-                FileRecord old = data.records.put(r.fingerprint(), r);
-                changed |= !r.equals(old);
+    public boolean isDeclined(Path gameDir) {
+        return isDeclinedKey(key(gameDir));
+    }
+
+    public boolean hasWorlds(Path gameDir) {
+        return hasWorldsKey(key(gameDir));
+    }
+
+    public synchronized boolean isMergedKey(String key) {
+        return key != null && !key.isEmpty() && data.mergedInstances.contains(key);
+    }
+
+    public synchronized boolean isDeclinedKey(String key) {
+        return key != null && !key.isEmpty() && data.declinedInstances.contains(key);
+    }
+
+    public synchronized boolean hasWorldsKey(String key) {
+        return key != null && !key.isEmpty() && data.worldsByInstance.containsKey(key);
+    }
+
+    public boolean merge(Path gameDir, Collection<FileRecord> records) {
+        String k = key(gameDir);
+        synchronized (this) {
+            boolean changed = false;
+            for (FileRecord r : records) {
+                if (!r.latest() && r.fingerprint() != null) {
+                    FileRecord old = data.records.put(r.fingerprint(), r);
+                    changed |= !r.equals(old);
+                }
+            }
+            changed |= data.mergedInstances.add(k);
+            changed |= data.declinedInstances.remove(k);
+            return changed;
+        }
+    }
+
+    public void decline(Path gameDir) {
+        String k = key(gameDir);
+        synchronized (this) {
+            if (!data.mergedInstances.contains(k)) {
+                data.declinedInstances.add(k);
             }
         }
-        String k = key(gameDir);
-        changed |= data.mergedInstances.add(k);
-        changed |= data.declinedInstances.remove(k);
-        return changed;
     }
 
-    public synchronized void decline(Path gameDir) {
+    public boolean putWorlds(Path gameDir, Map<Integer, Map<String, WorldTally>> byYear) {
         String k = key(gameDir);
-        if (!data.mergedInstances.contains(k)) {
-            data.declinedInstances.add(k);
+        synchronized (this) {
+            ownWorlds.add(k);
+            Map<Integer, Map<String, WorldTally>> next = new TreeMap<>();
+            byYear.forEach((year, worlds) -> next.put(year, new TreeMap<>(worlds)));
+            Map<Integer, Map<String, WorldTally>> old = data.worldsByInstance.put(k, next);
+            return !next.equals(old);
         }
     }
 
-    public synchronized boolean putWorlds(Path gameDir, Map<Integer, Map<String, WorldTally>> byYear) {
-        String k = key(gameDir);
-        ownWorlds.add(k);
-        Map<Integer, Map<String, WorldTally>> next = new TreeMap<>();
-        byYear.forEach((year, worlds) -> next.put(year, new TreeMap<>(worlds)));
-        Map<Integer, Map<String, WorldTally>> old = data.worldsByInstance.put(k, next);
-        return !next.equals(old);
-    }
-
-    public synchronized List<Map<String, WorldTally>> worldsExcept(Path gameDir, int year) {
+    public List<Map<String, WorldTally>> worldsExcept(Path gameDir, int year) {
         String self = key(gameDir);
-        List<Map<String, WorldTally>> out = new ArrayList<>();
-        data.worldsByInstance.forEach((instance, years) -> {
-            Map<String, WorldTally> worlds = years.get(year);
-            if (!instance.equals(self) && worlds != null && !worlds.isEmpty()) {
-                out.add(Map.copyOf(worlds));
-            }
-        });
-        return out;
+        synchronized (this) {
+            List<Map<String, WorldTally>> out = new ArrayList<>();
+            data.worldsByInstance.forEach((instance, years) -> {
+                Map<String, WorldTally> worlds = years.get(year);
+                if (!instance.equals(self) && worlds != null && !worlds.isEmpty()) {
+                    out.add(Map.copyOf(worlds));
+                }
+            });
+            return out;
+        }
     }
 
     public synchronized Collection<FileRecord> records() {

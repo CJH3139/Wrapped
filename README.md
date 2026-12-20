@@ -31,7 +31,7 @@ Wrapped is a **client-side mod**. No server plugin is required. Running a server
 
 **26.3, 26.2, every 26.1.x, 1.21.x and 1.20.x release, and 1.16.1.**
 
-**Speedrunners: Minecraft 1.16.1 is supported too.** Install Wrapped in your 1.16.1 instances to revisit the play history they contain, and add them to your Total to bring your year together.
+**Speedrunners: Minecraft 1.16.1 is supported too.** Wrapped can read the history of your 1.16.1 instances, or you can install it in them directly, and bring them together in your Total.
 
 | Minecraft version | Required Java version |
 | --- | --- |
@@ -56,24 +56,34 @@ Exported summaries are **1080 × 1920 PNGs**, saved in `screenshots/wrapped/` in
 Different launcher instances keep separate histories. Wrapped gives you two views on the title card:
 
 - **Instance:** The history in the game folder you currently have open.
-- **Total:** The combined history from the instances you've added, tied to your Minecraft account.
+- **Total:** The combined history from your other instances too, tied to your Minecraft account.
 
-To combine your instances:
+Wrapped can include your other instances for you. It knows where common launchers keep their instances and analyzes the Minecraft logs it finds there, so you don't have to install the mod in each one. It reads logs written by Forge and NeoForge games as well as vanilla, Fabric and Quilt ones, though Wrapped itself is still a Fabric mod. It asks until you answer, and one answer is enough. You can say no. You can turn it off or narrow it to chosen sources any time in **Settings**, the button on the title card.
 
-1. Install Wrapped in each instance you want to include.
-2. Open Wrapped in each one and accept **Add this instance to your Total?**
-3. Select **Total** in any of them to see your combined recap.
+A few things to know:
 
-Added instances update your Total whenever you open Wrapped in them. Identical log files are counted once, even when copied between instances. Imported history stays in Total if the original logs or instance are later deleted.
+- Identical log files are counted once, even when copied between instances.
+- Another instance's most recent log is counted while it exists, and kept for good once that game has been started again. Finished logs stay in Total even if the instance is later deleted.
+- World statistics from other instances are used carefully. Only worlds that began and ended inside the year count, never a world that also exists in another instance, and never in place of numbers from an instance where Wrapped is installed. Installing the mod in an instance still gives the best world numbers there.
+- Instances you said no to earlier stay out until you turn them on in Settings. Instances you already added to Total stay added.
+- Turning it off removes the history it added from Total at once. **Forget scanned history** in Settings deletes the log history and world statistics Wrapped stored (never your log files). While the scan is on, the logs still on your PC are read again right after. Earlier names it found stay remembered for your account, as names from your own instance always have.
 
-Total is stored outside your game folders, in `%APPDATA%\wrapped` on Windows. If you decline to add an instance, it stays out of Total and Wrapped will not ask again.
+You can still install Wrapped in each instance, which also covers custom setups. Open Wrapped in each one and accept **Add this instance to your Total?**, then select **Total** in any of them. If your launcher keeps instances somewhere unusual, use **Add folder** in Settings to point Wrapped at it. On Minecraft 26.3 there is no folder picker, so the button becomes **Paste folder path** and takes the path from your clipboard.
+
+Inside the Modrinth App sandbox, other instances can't be read. Add a folder instead.
+
+Total is stored outside your game folders, in `%APPDATA%\wrapped` on Windows. What Wrapped keeps from other instances (parsed log history and the list of folders it found) is stored beside it in the same folder, in `wrapped/scan`, never inside those instances. If you decline to add the instance you have open, it stays out of Total and Wrapped will not ask again.
 
 ## Privacy and available history
 
-Wrapped builds your recap locally from files Minecraft already wrote. You don't need to have had Wrapped installed throughout the year. Your stats, chat and logs never leave your PC. Wrapped only goes online for two lookups:
+Wrapped builds your recap locally from files Minecraft already wrote. You don't need to have had Wrapped installed throughout the year. Your stats, chat and logs never leave your PC.
+
+When it includes other instances, it reads their game logs and singleplayer world statistics. From launcher settings files it reads only the setting that says where the launcher keeps its instances. It never opens launcher account files. Nothing it reads is sent anywhere, and including other instances adds no new kind of online request.
+
+Wrapped only goes online for two lookups:
 
 - **Server addresses:** a DNS lookup for servers in your server list, so a server you joined through two addresses counts once.
-- **Earlier names:** if your logs contain other usernames, Wrapped sends your account's UUID to [crafty.gg](https://crafty.gg) to get your name history, so play from before a name change still counts. This happens at most once every 30 days.
+- **Earlier names:** if your logs contain other usernames, Wrapped sends your account's UUID to [crafty.gg](https://crafty.gg) to get your name history, so play from before a name change still counts. Logs from other instances you included can trigger this lookup too, and earlier names found in their `usercache.json` are remembered for your account like names from the instance you have open. This happens at most once every 30 days.
 
 Your recap depends on what's available. Missing or deleted logs can leave gaps, and world statistics come from local singleplayer saves. The first card shows how many log files your year is built from and the dates they cover.
 

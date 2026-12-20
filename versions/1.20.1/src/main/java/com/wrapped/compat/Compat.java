@@ -30,6 +30,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.LevelResource;
 import org.apache.logging.log4j.LogManager;
+import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 public final class Compat {
     public static final int KEY_K = InputConstants.KEY_K;
@@ -169,6 +170,23 @@ public final class Compat {
         Component link = Component.literal(file.getFileName().toString()).withStyle(ChatFormatting.UNDERLINE)
                 .withStyle(style -> style.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_FILE, file.toAbsolutePath().toString())));
         show(client, Component.literal(prefix).append(link));
+    }
+
+    public static boolean canPickFolder() {
+        return true;
+    }
+
+    public static String clipboard() {
+        try {
+            String text = Minecraft.getInstance().keyboardHandler.getClipboard();
+            return text == null ? "" : text;
+        } catch (RuntimeException | LinkageError e) {
+            return "";
+        }
+    }
+
+    public static Optional<String> pickFolder(String title) {
+        return Optional.ofNullable(TinyFileDialogs.tinyfd_selectFolderDialog(title, ""));
     }
 
     public static void showMessage(Minecraft client, String text) {
